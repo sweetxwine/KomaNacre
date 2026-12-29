@@ -1,0 +1,8 @@
+.mangahaven-data/
+reader-session.json
+KomaNacre Backups/
+webview2-sdk/
+*.nupkg
+node_modules/
+.env
+.env.*
