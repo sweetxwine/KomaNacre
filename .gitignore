@@ -1,4 +1,6 @@
 .mangahaven-data/
+graphics-instance.lock
+graphics-settings.json
 reader-session.json
 KomaNacre Backups/
 webview2-sdk/

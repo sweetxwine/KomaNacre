@@ -1,6 +1,22 @@
+param([switch]$SoftwareRendering)
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $root = $PSScriptRoot
+$script:graphicsSettingsPath = Join-Path $root 'graphics-settings.json'
+$script:preferredSoftwareRendering = $false
+try {
+    if (Test-Path -LiteralPath $script:graphicsSettingsPath) {
+        $graphicsSettings = [System.IO.File]::ReadAllText($script:graphicsSettingsPath) | ConvertFrom-Json
+        $script:preferredSoftwareRendering = ($graphicsSettings.softwareRendering -eq $true)
+    }
+} catch { }
+$script:softwareRendering = if ($PSBoundParameters.ContainsKey('SoftwareRendering')) { [bool]$SoftwareRendering } else { $script:preferredSoftwareRendering }
+try {
+    $script:instanceLock = [System.IO.File]::Open((Join-Path $root 'graphics-instance.lock'), [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+} catch {
+    [System.Windows.Forms.MessageBox]::Show('Close the KomaNacre Graphics window before starting another rendering mode.', 'KomaNacre') | Out-Null
+    return
+}
 . (Join-Path $root 'setup-sdk.ps1')
 . (Join-Path $root 'native-style.ps1')
 $sdk = Join-Path $root 'webview2-sdk'
@@ -10,7 +26,7 @@ Add-Type -Path (Join-Path $sdk 'lib\net462\Microsoft.Web.WebView2.Core.dll')
 Add-Type -Path (Join-Path $sdk 'lib\net462\Microsoft.Web.WebView2.WinForms.dll')
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'KomaNacre'
+$form.Text = if ($script:softwareRendering) { 'KomaNacre Graphics - software rendering' } else { 'KomaNacre Graphics' }
 $form.Width = 1280
 $form.Height = 850
 $form.StartPosition = 'CenterScreen'
@@ -87,10 +103,19 @@ $script:readerTabs = New-Object System.Collections.ArrayList
 $script:activeTab = $null
 $script:firstView = $view
 $script:pendingTabs = New-Object System.Collections.ArrayList
-function Select-ReaderTab($tab) {
+function Select-ReaderTab($tab, $load = $true) {
     if (!$tab) { return }
+    if ($script:activeTab -ne $tab -and $script:readerShowing) {
+        Start-SessionCapture
+        Queue-ReaderRelease $script:activeTab
+    }
+    $tab.releasePending = $false
+    if ($load -and $tab.lazy) {
+        if (Test-PendingReaderRelease) { $releaseTimer.Start() }
+        else { Initialize-ReaderTab $tab }
+    }
     foreach ($item in $script:readerTabs) {
-        $item.control.Visible = ($item -eq $tab)
+        if ($item.control) { $item.control.Visible = ($item -eq $tab) }
         $item.button.BackColor = if ($item -eq $tab) { $accent } else { $line }
         $item.button.ForeColor = if ($item -eq $tab) { $ink } else { $textColor }
     }
@@ -99,6 +124,7 @@ function Select-ReaderTab($tab) {
     $script:readerContext = $tab.context
     $script:currentUrl = $tab.url
     $address.Text = $tab.url
+    if ($script:readerShowing) { Resume-ReaderTab $tab }
 }
 function Register-ReaderEvents($control) {
     $control.CoreWebView2.add_NavigationCompleted({
@@ -129,8 +155,7 @@ function Register-ReaderEvents($control) {
             if ($message.action -eq 'previous-tab') { Switch-ReaderTab -1 }
             if ($message.action -eq 'save-reader') { $save.PerformClick() }
             if ($message.action -eq 'search-library') {
-                $panel.Visible = $false
-                $main.BringToFront()
+                Set-ReaderWorkspaceVisible $false
                 $null = $main.CoreWebView2.ExecuteScriptAsync("navigate('library');document.querySelector('[data-input=search]')?.focus()")
             }
         } catch { }
@@ -166,35 +191,8 @@ function Open-ReaderTab($url, $context, $label) {
             return
         }
     }
-    if (!$script:activeTab -and $script:readerTabs.Count -eq 0 -and !$script:firstView.IsDisposed) {
-        $control = $script:firstView
-    } else {
-        $control = New-Object Microsoft.Web.WebView2.WinForms.WebView2
-        $control.Dock = 'Fill'
-        $control.Visible = $false
-        $panel.Controls.Add($control)
-        $control.SendToBack()
-    }
-    $button = New-Object System.Windows.Forms.Button
-    $button.Text = if ($label) { ([string]$label).Substring(0, [Math]::Min(24, ([string]$label).Length)) } else { 'Reader' }
-    $button.Width = 155
-    $button.Height = 32
-    Set-ReaderButtonStyle $button
-    $tabBar.Controls.Add($button)
-    $tab = @{ control = $control; button = $button; context = $context; url = $url; label = $label; ready = $false }
-    $button.Tag = $tab
-    $button.Add_Click({ param($sender, $eventArgs) Select-ReaderTab $sender.Tag })
-    $null = $script:readerTabs.Add($tab)
+    $tab = Add-DeferredReaderTab $url $context $label
     Select-ReaderTab $tab
-    if ($control.CoreWebView2) {
-        Register-ReaderEvents $control
-        $tab.ready = $true
-        $control.CoreWebView2.Navigate($url)
-    } else {
-        $tab.task = $control.EnsureCoreWebView2Async($null)
-        $null = $script:pendingTabs.Add($tab)
-        $tabTimer.Start()
-    }
 }
 $tabTimer = New-Object System.Windows.Forms.Timer
 $tabTimer.Interval = 150
@@ -202,7 +200,17 @@ $tabTimer.Add_Tick({
     foreach ($item in @($script:pendingTabs.ToArray())) {
         if (!$item.task.IsCompleted) { continue }
         $script:pendingTabs.Remove($item)
-        if ($item.task.IsFaulted) { continue }
+        if ($item.task.IsFaulted -or $item.task.IsCanceled) {
+            if ($item.control) { $item.control.Dispose() }
+            $item.control = $null
+            $item.lazy = $true
+            $item.button.Text = 'Retry reader'
+            continue
+        }
+        if ($script:readerPrefs.discardOnSwitch -and (!$script:readerShowing -or $item -ne $script:activeTab)) {
+            Release-ReaderControl $item
+            continue
+        }
         Register-ReaderEvents $item.control
         $item.ready = $true
         $item.control.CoreWebView2.Navigate($item.url)
@@ -211,16 +219,17 @@ $tabTimer.Add_Tick({
 })
 $closeTab.Add_Click({
     $tab = $script:activeTab
-    if (!$tab -or !$tab.ready) { return }
+    if (!$tab) { return }
+    if ($script:pendingTabs.Contains($tab)) { $script:pendingTabs.Remove($tab) }
+    $tab.button.Tag = $null
     $tab.button.Dispose()
-    $tab.control.Dispose()
+    if ($tab.control) { $tab.control.Dispose() }
     $script:readerTabs.Remove($tab)
     $script:activeTab = $null
     if ($script:readerTabs.Count -gt 0) {
         Select-ReaderTab ($script:readerTabs[$script:readerTabs.Count - 1])
     } else {
-        $panel.Visible = $false
-        $main.BringToFront()
+        Set-ReaderWorkspaceVisible $false
     }
 })
 $metadataScript = [System.IO.File]::ReadAllText((Join-Path $root 'page-metadata.js'))
@@ -245,13 +254,12 @@ $metadataTimer.Add_Tick({
         metadata = $metadata
     } | ConvertTo-Json -Depth 5 -Compress
     $save.Enabled = $true
-    $panel.Visible = $false
-    $main.BringToFront()
+    Set-ReaderWorkspaceVisible $false
     $null = $main.CoreWebView2.ExecuteScriptAsync("window.desktopSavePage($payload)")
 })
 $back.Add_Click({ if ($view.CoreWebView2 -and $view.CoreWebView2.CanGoBack) { $view.CoreWebView2.GoBack() } })
 $forward.Add_Click({ if ($view.CoreWebView2 -and $view.CoreWebView2.CanGoForward) { $view.CoreWebView2.GoForward() } })
-$libraryButton.Add_Click({ $panel.Visible = $false; $main.BringToFront() })
+$libraryButton.Add_Click({ Set-ReaderWorkspaceVisible $false })
 $go.Add_Click({
     $uri = $null
     if ([Uri]::TryCreate($address.Text, [UriKind]::Absolute, [ref]$uri) -and $uri.Scheme -in @('https','http')) {
@@ -271,14 +279,14 @@ $save.Add_Click({
         $script:metadataTask = $null
         $save.Enabled = $true
         $payload = $script:saveContext | ConvertTo-Json -Compress
-        $panel.Visible = $false
-        $main.BringToFront()
+    Set-ReaderWorkspaceVisible $false
         $null = $main.CoreWebView2.ExecuteScriptAsync("window.desktopSavePage($payload)")
     }
 })
 . (Join-Path $root 'native-session.ps1')
 . (Join-Path $root 'native-theme.ps1')
 . (Join-Path $root 'native-extras.ps1')
+. (Join-Path $root 'native-performance.ps1')
 $fullButton.Add_Click({ Toggle-ReaderFullscreen })
 $form.KeyPreview = $true
 $form.Add_KeyDown({
@@ -293,15 +301,28 @@ $form.Add_KeyDown({
     }
 })
 $userData = Join-Path $root '.mangahaven-data'
-$env:WEBVIEW2_USER_DATA_FOLDER = $userData
-$mainTask = $main.EnsureCoreWebView2Async($null)
-$viewTask = $view.EnsureCoreWebView2Async($null)
+$environmentOptions = [Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions]::new($null, $null, $null, $false, $null)
+if ($script:softwareRendering) { $environmentOptions.AdditionalBrowserArguments = '--disable-gpu' }
+$environmentTask = [Microsoft.Web.WebView2.Core.CoreWebView2Environment]::CreateAsync($null, $userData, $environmentOptions)
+$mainTask = $null
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 150
 $timer.Add_Tick({
-    if (!$mainTask.IsCompleted -or !$viewTask.IsCompleted) { return }
+    if (!$script:webEnvironment) {
+        if (!$environmentTask.IsCompleted) { return }
+        if ($environmentTask.IsFaulted -or $environmentTask.IsCanceled) {
+            $timer.Stop()
+            [System.Windows.Forms.MessageBox]::Show('Microsoft Edge WebView2 Runtime is required to open KomaNacre.')
+            $form.Close()
+            return
+        }
+        $script:webEnvironment = $environmentTask.Result
+        $script:mainTask = $main.EnsureCoreWebView2Async($script:webEnvironment)
+        return
+    }
+    if (!$mainTask.IsCompleted) { return }
     $timer.Stop()
-    if ($mainTask.IsFaulted -or $viewTask.IsFaulted) {
+    if ($mainTask.IsFaulted -or $mainTask.IsCanceled) {
         [System.Windows.Forms.MessageBox]::Show('Microsoft Edge WebView2 Runtime is required to open MangaHaven.')
         $form.Close()
         return
@@ -309,26 +330,49 @@ $timer.Add_Tick({
     $main.CoreWebView2.add_WebMessageReceived({
         try {
             $message = $_.TryGetWebMessageAsString() | ConvertFrom-Json
+            if ($message.action -in @('get-rendering-mode','set-rendering-mode')) {
+                $errorText = ''
+                if ($message.action -eq 'set-rendering-mode') {
+                    try {
+                        if ($message.softwareRendering -isnot [bool]) { throw 'Invalid rendering setting' }
+                        $newSettings = @{ softwareRendering = [bool]$message.softwareRendering } | ConvertTo-Json
+                        [System.IO.File]::WriteAllText($script:graphicsSettingsPath, $newSettings)
+                        $script:preferredSoftwareRendering = [bool]$message.softwareRendering
+                    } catch { $errorText = 'Could not save the rendering setting.' }
+                }
+                $modeInfo = @{
+                    preferred = $script:preferredSoftwareRendering
+                    active = $script:softwareRendering
+                    error = $errorText
+                    saved = ($message.action -eq 'set-rendering-mode' -and !$errorText)
+                } | ConvertTo-Json -Compress
+                $null = $main.CoreWebView2.ExecuteScriptAsync("window.komaRenderingMode?.($modeInfo)")
+                return
+            }
             if (Handle-ExtraMessage $message) { return }
             if ($message.action -eq 'set-theme') { Set-NativePalette $message.palette; return }
             if ($message.action -eq 'toggle-fullscreen') { Toggle-ReaderFullscreen; return }
             if ($message.action -eq 'exit-fullscreen' -and $script:fullscreen) { Toggle-ReaderFullscreen; return }
             if ($message.action -eq 'show-tabs') {
-                if ($script:readerTabs.Count -gt 0) { $panel.Visible = $true; $panel.BringToFront() }
+                if ($script:readerTabs.Count -gt 0) { Set-ReaderWorkspaceVisible $true }
                 else { [System.Windows.Forms.MessageBox]::Show('Open a website or library entry to create a reader tab.') | Out-Null }
                 return
             }
             if ($message.action -ne 'open-reader') { return }
             $uri = $null
             if (![Uri]::TryCreate($message.url, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -notin @('https','http')) { return }
-            $panel.Visible = $true
-            $panel.BringToFront()
+            Set-ReaderWorkspaceVisible $true $false
             Open-ReaderTab $uri.AbsoluteUri @{ site = $message.site; title = $message.title } $message.name
         } catch { }
     })
     $main.Source = New-Object Uri (Join-Path $root 'public\index.html')
     Restore-ReaderSession
     $sessionTimer.Start()
+    $suspendTimer.Start()
 })
 $timer.Start()
-[System.Windows.Forms.Application]::Run($form)
+try {
+    [System.Windows.Forms.Application]::Run($form)
+} finally {
+    if ($script:instanceLock) { $script:instanceLock.Dispose() }
+}

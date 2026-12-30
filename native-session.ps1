@@ -23,9 +23,11 @@ function Toggle-ReaderFullscreen {
     }
 }
 function Start-SessionCapture {
-    foreach ($tab in $script:readerTabs) {
+    if (!$script:readerShowing -or !$script:activeTab) { return }
+    foreach ($tab in @($script:activeTab)) {
         if (!$tab.ready -or !$tab.control.CoreWebView2 -or $tab.capture) { continue }
         try {
+            if ($tab.control.CoreWebView2.IsSuspended) { continue }
             $tab.capture = $tab.control.CoreWebView2.ExecuteScriptAsync($script:positionScript)
             $tab.captureUrl = $tab.url
         } catch { }
@@ -50,8 +52,11 @@ function Write-ReaderSession {
             if ($tab -eq $script:activeTab) { $active = $entries.Count }
             $entries += @{ url = $tab.url; label = $tab.label; context = $tab.context; position = $tab.position }
         }
-        $json = @{ tabs = $entries; active = $active; readerVisible = $panel.Visible; fullscreen = $script:fullscreen } | ConvertTo-Json -Depth 8
-        [System.IO.File]::WriteAllText($script:sessionPath, $json)
+        $json = @{ tabs = $entries; active = $active; readerVisible = $script:readerShowing; fullscreen = $script:fullscreen } | ConvertTo-Json -Depth 8
+        if ($json -ne $script:lastSessionJson) {
+            [System.IO.File]::WriteAllText($script:sessionPath, $json)
+            $script:lastSessionJson = $json
+        }
     } catch { }
 }
 function Restore-ReaderSession {
@@ -62,18 +67,19 @@ function Restore-ReaderSession {
         foreach ($entry in $session.tabs) {
             $uri = $null
             if (![Uri]::TryCreate([string]$entry.url, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -notin @('http','https')) { continue }
-            Open-ReaderTab $uri.AbsoluteUri $entry.context $entry.label
-            $script:activeTab.restorePosition = $entry.position
+            $tab = Add-DeferredReaderTab $uri.AbsoluteUri $entry.context $entry.label
+            $tab.restorePosition = $entry.position
+            $tab.position = $entry.position
         }
         if ($script:readerTabs.Count -gt 0) {
             $index = [Math]::Max(0, [Math]::Min([int]$session.active, $script:readerTabs.Count - 1))
-            Select-ReaderTab ($script:readerTabs[$index])
-            if ($session.readerVisible) { $panel.Visible = $true; $panel.BringToFront() }
+            Select-ReaderTab ($script:readerTabs[$index]) $false
+            if ($session.readerVisible) { Set-ReaderWorkspaceVisible $true }
         }
     } catch { }
 }
 $sessionTimer = New-Object System.Windows.Forms.Timer
-$sessionTimer.Interval = 4000
+$sessionTimer.Interval = 10000
 $sessionTimer.Add_Tick({
     Complete-SessionCapture
     Write-ReaderSession

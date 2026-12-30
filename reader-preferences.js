@@ -55,13 +55,21 @@
   const schedule=()=>{
     if(scheduled)return;
     scheduled=true;
-    requestAnimationFrame(()=>{scheduled=false;if(window.__komaReaderPrefs===p)mark()});
+    setTimeout(()=>{scheduled=false;if(window.__komaReaderPrefs===p)mark()},250);
   };
-  window.__komaReaderLoad=schedule;
-  document.addEventListener('load',schedule,true);
-  const observer=new MutationObserver(schedule);
-  observer.observe(document.documentElement,{childList:true,subtree:true});
-  window.__komaReaderObserver=observer;
+  if(p.size!=='original'||p.direction!=='ltr'){
+    window.__komaReaderLoad=e=>{if(e.target instanceof HTMLImageElement)schedule()};
+    document.addEventListener('load',window.__komaReaderLoad,true);
+    const observer=new MutationObserver(records=>{
+      if(records.some(r=>Array.from(r.addedNodes).some(n=>
+        n.nodeType===1&&(n.matches('img')||n.querySelector('img')))))schedule();
+    });
+    observer.observe(document.documentElement,{childList:true,subtree:true});
+    window.__komaReaderObserver=observer;
+  }else{
+    window.__komaReaderObserver=null;
+    window.__komaReaderLoad=null;
+  }
   if(!window.__komaShortcutKeys){
     window.__komaShortcutKeys=true;
     window.addEventListener('keydown',e=>{

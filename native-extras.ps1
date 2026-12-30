@@ -1,4 +1,4 @@
-$script:readerPrefs = @{ zoom = 100; size = 'original'; direction = 'ltr' }
+$script:readerPrefs = @{ zoom = 100; size = 'original'; direction = 'ltr'; discardIdle = $false; discardOnSwitch = $true }
 $script:readerPrefsScript = [System.IO.File]::ReadAllText((Join-Path $root 'reader-preferences.js'))
 $script:backupDir = Join-Path $root 'KomaNacre Backups'
 $script:feedJobs = @()
@@ -75,12 +75,13 @@ function Switch-ReaderTab($delta) {
 }
 function Handle-ExtraMessage($message) {
     switch ($message.action) {
+        'memory-report' { Show-ReaderMemoryReport; return $true }
         'next-tab' {
-            if ($script:readerTabs.Count) { Switch-ReaderTab 1; $panel.Visible = $true; $panel.BringToFront() }
+            if ($script:readerTabs.Count) { Switch-ReaderTab 1; Set-ReaderWorkspaceVisible $true }
             return $true
         }
         'previous-tab' {
-            if ($script:readerTabs.Count) { Switch-ReaderTab -1; $panel.Visible = $true; $panel.BringToFront() }
+            if ($script:readerTabs.Count) { Switch-ReaderTab -1; Set-ReaderWorkspaceVisible $true }
             return $true
         }
         'reader-preferences' {
@@ -89,6 +90,8 @@ function Handle-ExtraMessage($message) {
                 zoom = [Math]::Max(75, [Math]::Min(200, [int]$p.zoom))
                 size = if ($p.size -in @('original','width','height')) { $p.size } else { 'original' }
                 direction = if ($p.direction -in @('ltr','rtl','vertical')) { $p.direction } else { 'ltr' }
+                discardIdle = [bool]$p.discardIdle
+                discardOnSwitch = ($p.discardOnSwitch -ne $false)
             }
             foreach ($tab in $script:readerTabs) { Apply-ReaderPreferences $tab.control }
             return $true

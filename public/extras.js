@@ -3,7 +3,7 @@
   const style=document.createElement('style');
   style.textContent='.stat-tile{flex:1;min-width:0;padding:12px 8px;background:var(--soft);border:1px solid var(--line);border-radius:10px}.stat-tile strong,.stat-tile small{display:block}.stat-tile strong{font-size:21px;color:var(--purple)}.stat-tile small{color:var(--muted);font-size:11px;margin-top:4px}.stat-chart{height:105px;display:flex;align-items:flex-end;gap:3px;padding:8px 0;border-bottom:1px solid var(--line)}.stat-chart span{flex:1;min-width:2px;background:var(--purple);border-radius:3px 3px 0 0}.form-grid input[type=color]{width:54px;height:32px;padding:2px}.nav [data-extra]{font:inherit}';
   document.head.append(style);
-  const defaults={reader:{zoom:100,size:'original',direction:'ltr'},feeds:[],notifications:[],lastCheck:0};
+  const defaults={reader:{zoom:100,size:'original',direction:'ltr',discardIdle:false,discardOnSwitch:true},feeds:[],notifications:[],lastCheck:0};
   let prefs;
   try { prefs={...defaults,...JSON.parse(localStorage.getItem(key)||'{}')}; } catch { prefs=defaults; }
   prefs.reader={...defaults.reader,...prefs.reader};
@@ -49,6 +49,9 @@
       input('Zoom (%)','zoom',r.zoom,'number','min="75" max="200" step="5" required')+
       select('Image sizing','size',[['original','Original website sizing'],['width','Fit large images to width'],['height','Fit large images to screen height']],r.size)+
       select('Reading direction','direction',[['ltr','Left to right'],['rtl','Right to left'],['vertical','Vertical scroll']],r.direction)+
+      '<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" style="width:auto" name="discardOnSwitch" '+(r.discardOnSwitch?'checked':'')+'> Keep only the active reader loaded</label>'+
+      '<p class="intro">Background tabs reload when selected. Saved scroll positions are restored where supported.</p>'+
+      '<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" style="width:auto" name="discardIdle" '+(r.discardIdle?'checked':'')+'> Release other readers after 5 minutes</label>'+
       '<p class="intro">Vertical scroll stacks available page images when the site exposes them. Websites with a single page or custom viewer keep their own navigation.</p></div><div class="modal-actions"><button class="btn primary">Save preferences</button></div></form>');
   }
   function customTheme(){
@@ -116,19 +119,20 @@
         }
         case 'backup-folder':send('open-backups');break;
         case 'backup-now':backup();toast('Backup requested');break;
+        case 'memory-report':send('memory-report');break;
       }
       return;
     }
     if(e.target.closest('[data-action="settings"]'))queueMicrotask(()=>{
       const grid=document.querySelector('#overlay .form-grid');if(!grid||grid.querySelector('[data-extra]'))return;
-      grid.insertAdjacentHTML('afterbegin',btn('Reader preferences','reader-prefs')+btn('Create custom theme','custom-theme')+btn('Automatic backups','backups')+btn('Keyboard shortcuts','shortcuts')+btn('Chapter alerts','notifications'));
+      grid.insertAdjacentHTML('afterbegin',btn('Reader preferences','reader-prefs')+btn('Memory report','memory-report')+btn('Create custom theme','custom-theme')+btn('Automatic backups','backups')+btn('Keyboard shortcuts','shortcuts')+btn('Chapter alerts','notifications'));
     });
   });
   document.addEventListener('submit',e=>{
     const f=e.target;if(!f.dataset.extraForm)return;e.preventDefault();
     const v=Object.fromEntries(new FormData(f));
     if(f.dataset.extraForm==='reader'){
-      prefs.reader={zoom:Math.max(75,Math.min(200,Number(v.zoom)||100)),size:v.size,direction:v.direction};
+      prefs.reader={zoom:Math.max(75,Math.min(200,Number(v.zoom)||100)),size:v.size,direction:v.direction,discardIdle:v.discardIdle==='on',discardOnSwitch:v.discardOnSwitch==='on'};
       persist();send('reader-preferences',{preferences:prefs.reader});scheduleBackup();closeModal();toast('Reader preferences saved');
     }else if(f.dataset.extraForm==='theme'){
       const colors={};for(const k of ['bg','side','panel','line','muted','text','accent'])colors[k]=v[k];

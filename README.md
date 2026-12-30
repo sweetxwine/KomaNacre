@@ -1,5 +1,7 @@
 # KomaNacre
 
+This is an independent graphics workspace. See [Graphics comparison](GRAPHICS.md) and [Performance notes](PERFORMANCE.md) for rendering options and memory controls.
+
 A Windows desktop workspace for browsing manga and manhwa sites, keeping a library, and resuming reading.
 
 ## Get started
