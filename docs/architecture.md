@@ -24,3 +24,7 @@ The interface is served from `https://app.komanacre.example` and saved chapters 
 ## Stored data
 
 Library data keeps the 1.x storage keys and backup format. `store.js` checks and fills in everything it loads, so older backups work.
+
+## Scripts in website tabs
+
+Use `Invoke-PageScript` and never `ExecuteScriptAsync` in reader tabs. WebView2 treats the second as a click by the person, and a page can then open advert windows.

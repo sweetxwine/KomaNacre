@@ -86,7 +86,7 @@ function Start-OfflineSave {
     $script:offlineJob = @{
         id = $id; tab = $tab; core = $tab.control.CoreWebView2; url = [string]$tab.url
         partial = (Join-Path $script:offlineDir ".partial-$id")
-        state = 'collect'; task = $tab.control.CoreWebView2.ExecuteScriptAsync($script:collectScript)
+        state = 'collect'; task = (Invoke-PageScript $tab.control.CoreWebView2 $script:collectScript)
         deadline = [DateTime]::UtcNow.AddMinutes(4); frame = ''; result = $null
         index = 0; saved = (New-Object System.Collections.ArrayList); missing = 0; bytes = [long]0
     }
@@ -158,14 +158,14 @@ function Step-OfflineSave {
         'collect' {
             if ($job.task.IsFaulted) { throw 'The page did not respond.' }
             $job.state = 'wait'
-            $job.task = $job.core.ExecuteScriptAsync('window.__komaOffline || null')
+            $job.task = Invoke-PageScript $job.core 'window.__komaOffline || null'
         }
         'wait' {
-            $status = $job.task.Result | ConvertFrom-Json
+            $status = Read-PageResult $job.task
             if (!$status) { throw 'The tab moved to another page.' }
             if ($status.state -eq 'working') {
                 if ($status.total) { Show-ReaderStatus "Loading pages: $([int]$status.done) of $([int]$status.total)" $true }
-                $job.task = $job.core.ExecuteScriptAsync('window.__komaOffline || null')
+                $job.task = Invoke-PageScript $job.core 'window.__komaOffline || null'
                 return
             }
             $job.result = $status.result

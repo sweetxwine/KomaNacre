@@ -21,7 +21,7 @@ $metadataTimer.Add_Tick({
     $metadata = $null
     try {
         if ($script:metadataTask.IsCompleted -and !$script:metadataTask.IsFaulted -and !$script:metadataTask.IsCanceled) {
-            $metadata = $script:metadataTask.Result | ConvertFrom-Json
+            $metadata = Read-PageResult $script:metadataTask
         }
     } catch { }
     $script:metadataTask = $null
@@ -33,7 +33,7 @@ $save.Add_Click({
     $save.Enabled = $false
     try {
         $script:metadataDeadline = [DateTime]::UtcNow.AddSeconds(5)
-        $script:metadataTask = $script:view.CoreWebView2.ExecuteScriptAsync($script:metadataScript)
+        $script:metadataTask = Invoke-PageScript $script:view.CoreWebView2 $script:metadataScript
         $metadataTimer.Start()
     } catch {
         $script:metadataTask = $null

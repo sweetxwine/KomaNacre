@@ -13,7 +13,7 @@ function Apply-ReaderPreferences($control) {
     try {
         $control.ZoomFactor = [double]$script:readerPrefs.zoom / 100
         $json = $script:readerPrefs | ConvertTo-Json -Compress
-        $null = $control.CoreWebView2.ExecuteScriptAsync("($script:readerPrefsScript)($json)")
+        $null = Invoke-PageScript $control.CoreWebView2 "($script:readerPrefsScript)($json)"
     } catch { }
 }
 function Save-AutomaticBackup($backup) {

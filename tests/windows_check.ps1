@@ -58,9 +58,9 @@ function Save-Screen($name) {
 # True once the expression is true in the given view.
 function Test-Page($control, $js) {
     if (!$control -or !$control.CoreWebView2) { return $false }
-    if (!$script:probe) { $script:probe = $control.CoreWebView2.ExecuteScriptAsync("!!($js)"); return $false }
+    if (!$script:probe) { $script:probe = Invoke-PageScript $control.CoreWebView2 "!!($js)"; return $false }
     if (!$script:probe.IsCompleted) { return $false }
-    $answer = ($script:probe.Result -eq 'true'); $script:probe = $null
+    $answer = ((Read-PageResult $script:probe) -eq $true); $script:probe = $null
     return $answer
 }
 function Invoke-Library($js) { $null = $main.CoreWebView2.ExecuteScriptAsync($js) }

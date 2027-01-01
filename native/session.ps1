@@ -28,7 +28,7 @@ function Start-SessionCapture {
         if (!$tab.ready -or !$tab.control.CoreWebView2 -or $tab.capture) { continue }
         try {
             if ($tab.control.CoreWebView2.IsSuspended) { continue }
-            $tab.capture = $tab.control.CoreWebView2.ExecuteScriptAsync($script:positionScript)
+            $tab.capture = Invoke-PageScript $tab.control.CoreWebView2 $script:positionScript
             $tab.captureUrl = $tab.url
         } catch { }
     }
@@ -38,7 +38,7 @@ function Complete-SessionCapture {
         if (!$tab.capture -or !$tab.capture.IsCompleted) { continue }
         try {
             if (!$tab.capture.IsFaulted -and !$tab.capture.IsCanceled -and $tab.captureUrl -eq $tab.url) {
-                $tab.position = $tab.capture.Result | ConvertFrom-Json
+                $tab.position = Read-PageResult $tab.capture
             }
         } catch { }
         $tab.capture = $null

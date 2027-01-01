@@ -105,14 +105,14 @@ function Open-ReaderTab($url, $context, $label) {
 function Register-ReaderEvents($control) {
     $control.CoreWebView2.add_NavigationCompleted({
         param($sender, $eventArgs)
-        $null = $sender.ExecuteScriptAsync($script:fullscreenKeys)
+        $null = Invoke-PageScript $sender $script:fullscreenKeys
         if ($sender.Source -eq 'about:blank' -or !$eventArgs.IsSuccess) { return }
         $tab = Find-ReaderTab $sender
         if (!$tab) { return }
         Apply-ReaderPreferences $tab.control
         if ($tab.restorePosition) {
             $position = $tab.restorePosition | ConvertTo-Json -Depth 5 -Compress
-            $null = $sender.ExecuteScriptAsync("($($script:restoreScript))($position)")
+            $null = Invoke-PageScript $sender "($($script:restoreScript))($position)"
             $tab.restorePosition = $null
         }
     })

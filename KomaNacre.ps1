@@ -21,6 +21,7 @@ try {
 
 try {
     . (Join-Path $native 'files.ps1')
+    . (Join-Path $native 'page-script.ps1')
     . (Join-Path $native 'sdk.ps1')
     . (Join-Path $native 'style.ps1')
     . (Join-Path $native 'window.ps1')
