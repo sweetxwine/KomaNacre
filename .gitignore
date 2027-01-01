@@ -8,3 +8,8 @@ webview2-sdk/
 node_modules/
 .env
 .env.*
+
+# Saved chapters and temporary files
+offline/
+*.new
+webview2-sdk-*/

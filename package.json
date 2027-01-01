@@ -1,4 +1,10 @@
 {
-  "name": "mangahaven", "version": "1.0.0", "private": true,
-  "scripts": { "start": "node server.js" }
+  "name": "komanacre",
+  "version": "2.0.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
 }

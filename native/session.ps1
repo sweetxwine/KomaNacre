@@ -1,5 +1,5 @@
 $script:sessionPath = Join-Path $root 'reader-session.json'
-$script:positionScript = [System.IO.File]::ReadAllText((Join-Path $root 'page-position.js'))
+$script:positionScript = [System.IO.File]::ReadAllText((Join-Path $pageScripts 'position.js'))
 $script:fullscreen = $false
 $script:closingSession = $false
 $script:allowClose = $false
@@ -54,7 +54,7 @@ function Write-ReaderSession {
         }
         $json = @{ tabs = $entries; active = $active; readerVisible = $script:readerShowing; fullscreen = $script:fullscreen } | ConvertTo-Json -Depth 8
         if ($json -ne $script:lastSessionJson) {
-            [System.IO.File]::WriteAllText($script:sessionPath, $json)
+            Write-FileSafely $script:sessionPath $json
             $script:lastSessionJson = $json
         }
     } catch { }

@@ -1,8 +1,7 @@
 $script:readerPrefs = @{ zoom = 100; size = 'original'; direction = 'ltr'; discardIdle = $false; discardOnSwitch = $true }
-$script:readerPrefsScript = [System.IO.File]::ReadAllText((Join-Path $root 'reader-preferences.js'))
+$script:readerPrefsScript = [System.IO.File]::ReadAllText((Join-Path $pageScripts 'preferences.js'))
 $script:backupDir = Join-Path $root 'KomaNacre Backups'
 $script:feedJobs = @()
-Add-Type -AssemblyName System.Net.Http
 $script:feedClient = New-Object System.Net.Http.HttpClient
 $script:feedClient.Timeout = [TimeSpan]::FromSeconds(20)
 $script:notificationIcon = New-Object System.Windows.Forms.NotifyIcon
@@ -23,7 +22,7 @@ function Save-AutomaticBackup($backup) {
         [System.IO.Directory]::CreateDirectory($script:backupDir) | Out-Null
         $name = 'KomaNacre-' + (Get-Date -Format 'yyyy-MM-dd') + '.json'
         $json = $backup | ConvertTo-Json -Depth 30
-        [System.IO.File]::WriteAllText((Join-Path $script:backupDir $name), $json)
+        Write-FileSafely (Join-Path $script:backupDir $name) $json
     } catch { }
 }
 function Start-ChapterFeedCheck($feeds) {
@@ -63,52 +62,43 @@ $feedTimer.Add_Tick({
         $results += @{ url = $job.url; items = $items; error = $failed }
     }
     $script:feedJobs = @()
-    $json = ConvertTo-Json -InputObject @($results) -Depth 8 -Compress
-    $null = $main.CoreWebView2.ExecuteScriptAsync("window.komaFeedResults($json)")
+    Send-App 'feed-results' @{ results = @($results) }
 })
 $form.Add_FormClosed({ $script:notificationIcon.Dispose(); $script:feedClient.Dispose() })
-function Switch-ReaderTab($delta) {
-    $count = $script:readerTabs.Count
-    if (!$count) { return }
-    $index = $script:readerTabs.IndexOf($script:activeTab)
-    Select-ReaderTab ($script:readerTabs[(($index + $delta + $count) % $count)])
-}
-function Handle-ExtraMessage($message) {
-    switch ($message.action) {
-        'memory-report' { Show-ReaderMemoryReport; return $true }
-        'next-tab' {
-            if ($script:readerTabs.Count) { Switch-ReaderTab 1; Set-ReaderWorkspaceVisible $true }
-            return $true
-        }
-        'previous-tab' {
-            if ($script:readerTabs.Count) { Switch-ReaderTab -1; Set-ReaderWorkspaceVisible $true }
-            return $true
-        }
-        'reader-preferences' {
-            $p = $message.preferences
-            $script:readerPrefs = @{
-                zoom = [Math]::Max(75, [Math]::Min(200, [int]$p.zoom))
-                size = if ($p.size -in @('original','width','height')) { $p.size } else { 'original' }
-                direction = if ($p.direction -in @('ltr','rtl','vertical')) { $p.direction } else { 'ltr' }
-                discardIdle = [bool]$p.discardIdle
-                discardOnSwitch = ($p.discardOnSwitch -ne $false)
-            }
-            foreach ($tab in $script:readerTabs) { Apply-ReaderPreferences $tab.control }
-            return $true
-        }
-        'backup-workspace' { Save-AutomaticBackup $message.backup; return $true }
-        'open-backups' {
-            [System.IO.Directory]::CreateDirectory($script:backupDir) | Out-Null
-            Start-Process -FilePath $script:backupDir
-            return $true
-        }
-        'check-feeds' { Start-ChapterFeedCheck $message.feeds; return $true }
-        'notify-chapters' {
-            $script:notificationIcon.BalloonTipTitle = 'KomaNacre'
-            $script:notificationIcon.BalloonTipText = "$($message.count) new chapter alerts are available."
-            $script:notificationIcon.ShowBalloonTip(4000)
-            return $true
-        }
+# Looks for daily backups in this folder and in the folders beside it, newest first.
+function Find-Workspaces {
+    $script:foundWorkspaces = @()
+    $parent = Split-Path $root -Parent
+    $folders = @($root)
+    if ($parent) {
+        $folders += $parent
+        $folders += @(Get-ChildItem -LiteralPath $parent -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
     }
-    return $false
+    $items = @()
+    foreach ($folder in ($folders | Select-Object -Unique)) {
+        $backups = Join-Path $folder 'KomaNacre Backups'
+        if (!(Test-Path -LiteralPath $backups)) { continue }
+        $file = Get-ChildItem -LiteralPath $backups -Filter 'KomaNacre-*.json' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        if (!$file) { continue }
+        try {
+            $text = [System.IO.File]::ReadAllText($file.FullName)
+            $backup = $text | ConvertFrom-Json
+            if ($backup.version -ne 1 -or !$backup.workspace) { continue }
+            $items += @{
+                folder = [string](Split-Path $folder -Leaf)
+                date = ([DateTimeOffset]$file.LastWriteTimeUtc).ToUnixTimeMilliseconds()
+                titles = @($backup.workspace.titles).Count
+                text = $text
+            }
+        } catch { }
+    }
+    $script:foundWorkspaces = @($items | Sort-Object { $_.date } -Descending | Select-Object -First 12)
+    $summary = @($script:foundWorkspaces | ForEach-Object { @{ folder = $_.folder; date = $_.date; titles = $_.titles } })
+    Send-App 'workspaces' @{ items = $summary }
+}
+function Send-Workspace($index) {
+    if ($index -lt 0 -or $index -ge $script:foundWorkspaces.Count) { return }
+    $found = $script:foundWorkspaces[$index]
+    $folder = ConvertTo-Json -InputObject ([string]$found.folder) -Compress
+    Send-AppJson ('{"type":"workspace-data","folder":' + $folder + ',"backup":' + $found.text + '}')
 }

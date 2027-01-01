@@ -1,32 +1,49 @@
 # KomaNacre
 
-This is an independent graphics workspace. See [Graphics comparison](GRAPHICS.md) and [Performance notes](PERFORMANCE.md) for rendering options and memory controls.
+A Windows app for reading manga and manhwa: browse the sites you use in tabs, keep your place in a library, and save chapters to read without a connection.
 
-A Windows desktop workspace for browsing manga and manhwa sites, keeping a library, and resuming reading.
-
-## Get started
+## Start
 
 1. Download or clone this repository.
-2. Install the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) if it is not already installed.
-3. Double-click **Start KomaNacre.cmd**.
+2. Double-click **Start KomaNacre.cmd**.
 
-The first launch downloads the Microsoft WebView2 SDK package from NuGet. Windows PowerShell and an internet connection are required. Node.js is optional.
+The first launch downloads Microsoft's WebView2 SDK from NuGet, so it needs an internet connection once. Most Windows 10 and 11 computers already have the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/); install it if the app asks. Node.js is not needed.
 
-## Features
+**Coming from an older copy?** Choose **Bring in my old library** on the first screen. It finds the daily backups of KomaNacre folders beside this one and copies the titles, history, websites and themes. The old folder is not changed.
 
-- Browse sites in desktop reader tabs and save chapter links to your library.
-- Resume open tabs and supported scroll positions on launch.
-- Organize titles into collections and track chapter progress.
-- Customize colors, reader sizing and reading direction.
-- View reading statistics, configure RSS or Atom chapter alerts, and restore daily backups.
-- Use F11 for fullscreen, Ctrl+K for library search, Ctrl+Tab to switch reader tabs, and Ctrl+S to save a page.
+## Saving chapters offline
 
-Reader settings and scroll restoration depend on the website's layout. Some readers do not expose their current page position. Chapter alerts require a feed you add under Settings.
+1. Open a chapter in a reader tab.
+2. Choose **Save offline** in the toolbar and keep the tab open until the line at the bottom says it is saved.
+3. Read it under **Saved offline**, as a long strip or as pages in either direction. Your place is remembered, and finishing a chapter moves its library entry forward.
 
-## Local data
+You can also import CBZ or ZIP files and export a saved chapter as CBZ.
 
-The desktop app creates a WebView profile, session file, and backup folder locally. These are excluded from Git. Your library and browsing data stay on your computer.
+What to expect:
 
-The optional browser version can be started with `npm start` using Node.js 18 or later. It has limited access to navigation inside other websites.
+- It saves the chapter that is open, one at a time. If a site shows a single page at a time, switch the site to its long strip or all pages view first.
+- It keeps the images the page has already shown you and does not request them again. It does not unlock paid chapters or get around protected readers. Sites that draw pages in a protected way, such as MANGA Plus, are expected to report that the chapter cannot be saved.
+- Images inside an embedded frame are not found.
+- Saved chapters are for your own reading. Check a site's terms, and use its own download feature where it has one.
 
-KomaNacre opens websites you choose. Content belongs to its respective publishers and creators.
+Chapters are ordinary image files in the `offline` folder. They are not part of the daily library backup, so copy that folder yourself if you want to keep them.
+
+## Everything else
+
+- Library with collections, status, ratings, favourites, notes and search.
+- **Bookmark** (Ctrl+S) stores the page in the current tab as your place in a series.
+- Windows that a site opens without a click are blocked.
+- Chapter alerts from RSS or Atom feeds, reading history and statistics.
+- Six themes, plus your own.
+- Daily library backups in `KomaNacre Backups`.
+- Shortcuts are listed in Settings. F11 is full screen and Ctrl+K searches.
+
+See [memory and graphics](docs/performance.md) for tab unloading and software rendering, and [architecture](docs/architecture.md) for how the code fits together.
+
+## Your data
+
+Everything stays in this folder and is excluded from Git: the browser profile (`.mangahaven-data`), open tabs (`reader-session.json`), backups and saved chapters.
+
+`npm start` runs a limited browser version on Node.js 18 or later. It has no reader tabs or offline saving.
+
+KomaNacre opens websites you choose. Content belongs to its publishers and creators.

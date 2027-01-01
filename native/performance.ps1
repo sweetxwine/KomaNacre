@@ -2,19 +2,6 @@ $script:readerShowing = $false
 $script:firstViewAssigned = $false
 $script:webEnvironment = $null
 
-function Add-DeferredReaderTab($url, $context, $label) {
-    $button = New-Object System.Windows.Forms.Button
-    $button.Text = if ($label) { ([string]$label).Substring(0, [Math]::Min(24, ([string]$label).Length)) } else { 'Reader' }
-    $button.Width = 155
-    $button.Height = 32
-    Set-ReaderButtonStyle $button
-    $tabBar.Controls.Add($button)
-    $tab = @{ control = $null; button = $button; context = $context; url = $url; label = $label; ready = $false; lazy = $true }
-    $button.Tag = $tab
-    $button.Add_Click({ param($sender, $eventArgs) Select-ReaderTab $sender.Tag })
-    $null = $script:readerTabs.Add($tab)
-    return $tab
-}
 function Initialize-ReaderTab($tab) {
     if (!$tab.lazy) { return }
     if (!$script:firstViewAssigned -and !$script:firstView.IsDisposed) {
@@ -24,8 +11,7 @@ function Initialize-ReaderTab($tab) {
         $control = New-Object Microsoft.Web.WebView2.WinForms.WebView2
         $control.Dock = 'Fill'
         $control.Visible = $false
-        $panel.Controls.Add($control)
-        $control.SendToBack()
+        $readerHost.Controls.Add($control)
     }
     $tab.control = $control
     $tab.lazy = $false
@@ -64,6 +50,8 @@ function Release-ReaderControl($tab) {
 }
 function Queue-ReaderRelease($tab) {
     if (!$script:readerPrefs.discardOnSwitch -or !$tab -or !$tab.control -or !$tab.ready) { return }
+    # A chapter that is being saved needs its page until the last image is written.
+    if (Test-OfflineSaving $tab) { return }
     $tab.releasePending = $true
     $tab.releaseDeadline = [DateTime]::UtcNow.AddSeconds(6)
     $releaseTimer.Start()
@@ -166,7 +154,7 @@ $suspendTimer.Add_Tick({
     foreach ($tab in $script:readerTabs) {
         if (!$tab.ready -or !$tab.control -or !$tab.control.CoreWebView2) { continue }
         $isActive = $script:readerShowing -and $tab -eq $script:activeTab
-        if ($isActive) {
+        if ($isActive -or (Test-OfflineSaving $tab)) {
             $tab.hiddenSince = $null
             Resume-ReaderTab $tab
             continue
