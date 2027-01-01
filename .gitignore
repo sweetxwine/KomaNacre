@@ -11,5 +11,6 @@ node_modules/
 
 # Saved chapters and temporary files
 offline/
+offline-queue.json
 *.new
 webview2-sdk-*/

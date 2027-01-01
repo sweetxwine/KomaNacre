@@ -38,6 +38,22 @@ pages = {
     '/home': '<title>Site home</title>' + ''.join(img(i, size='-cover') for i in range(60, 70)),
 }
 
+# Series pages. The list is split over pages, sits beside other series, and has a locked chapter.
+def row(n, extra=''): return f'<li class="item{" is-locked" if extra else ""}"><a href="/manga/glass/chapter-{n}/">Chapter {n}</a> <span>{extra or "2 days ago"}</span></li>'
+beside = '<aside>' + ''.join(f'<a href="/manga/other-{i}/chapter-{i}/">Chapter {i}</a>' for i in range(1, 9)) + '</aside>'
+def listing(rows, n): return f'<title>Glass Garden | Site</title><h1>Glass Garden</h1><a href="/manga/glass/chapter-1/">Read first</a><ul>{"".join(rows)}</ul><a href="/manga/glass/?page=2">2</a>{beside}'
+pages.update({
+    '/manga/glass/': listing([row(25, 'Unlock with 3 coins')] + [row(n) for n in range(24, 12, -1)], 1),
+    '/manga/glass/?page=1': listing([row(25, 'Unlock with 3 coins')] + [row(n) for n in range(24, 12, -1)], 1),
+    '/manga/glass/?page=2': listing([row(n) for n in range(12, 0, -1)] + ['<li><a href="/manga/glass/prologue/">Prologue</a></li>'], 2),
+    '/manga/glass/?page=3': listing([row(n) for n in range(12, 0, -1)], 2),
+    '/manga/glass/chapter-5/': '<title>Glass Garden - Chapter 5 | Site</title><nav><a href="/">Home</a><a href="/manga/glass/">Glass Garden</a></nav><a class="prev" href="/manga/glass/chapter-4/">Prev</a><a class="next" href="/manga/glass/chapter-6/">Next</a>' + beside,
+    '/solo-chapter-7/': '<title>Solo Chapter 7</title><a href="/solo-chapter-6/">Previous</a><a href="/solo-chapter-8/">Next Chapter</a><a href="/other-chapter-9/">Next</a>',
+    '/latest/': '<title>Latest</title>' + beside,
+    '/more/echo/': '<title>Echo</title><h1>Echo</h1><div id="l"><a href="/more/echo/ep-3">Ep. 3</a><a href="/more/echo/ep-4">Ep. 4</a><a href="/more/echo/ep-5">Ep. 5</a></div><button onclick="for(const n of [1,2])l.insertAdjacentHTML(\'beforeend\',`<a href=/more/echo/ep-${n}>Ep. ${n}</a>`);this.remove()">Show all episodes</button>',
+    '/toon/list?title_no=95': '<title>Tower</title><h1>Tower</h1>' + ''.join(f'<li><a href="/toon/s{1 + (i > 3)}-ep/viewer?title_no=95&episode_no={i}">(S{1 + (i > 3)}) Ep. {i if i < 4 else i - 3}</a></li>' for i in range(6, 0, -1)) + '<li><a href="/toon/x/viewer?title_no=7&episode_no=1">Ep. 1</a></li>',
+})
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args): pass
     def do_GET(self):
@@ -61,6 +77,12 @@ def collect(page, path):
     page.evaluate((ROOT / 'page/collect-pages.js').read_text())
     page.wait_for_function('window.__komaOffline.state === "finished"', timeout=60000)
     return page.evaluate('window.__komaOffline.result')
+
+def find(page, path, options='{}'):
+    page.goto(SITE + path)
+    page.evaluate('(' + (ROOT / 'page/find-chapters.js').read_text() + f')({options})')
+    page.wait_for_function('window.__komaChapters.state === "finished"', timeout=60000)
+    return page.evaluate('window.__komaChapters.result')
 
 def save_chapter(page, path, **extra):
     result = collect(page, path)
@@ -98,6 +120,21 @@ with sync_playwright() as p:
     assert collect(site, '/canvas')['reason'] == 'protected'
     assert collect(site, '/blob')['reason'] == 'protected'
     assert collect(site, '/home')['reason'] == 'none'
+    listed = find(site, '/manga/glass/')
+    numbers = [c['number'] for c in listed['chapters']]
+    assert [n for n in numbers if n is not None] == list(range(1, 26)), numbers
+    assert numbers[0] is None, 'the prologue belongs first'
+    assert [c['number'] for c in listed['chapters'] if c['locked']] == [25], listed
+    assert listed['title'] == 'Glass Garden' and listed['complete'] and not listed['isChapter']
+    inside = find(site, '/manga/glass/chapter-5/')
+    assert inside['list'] == SITE + '/manga/glass/' and len(inside['chapters']) == 26 and inside['next'].endswith('/chapter-6/'), inside
+    solo = find(site, '/solo-chapter-7/', '{nextOnly:true}'); assert solo['next'].endswith('/solo-chapter-8/') and solo['number'] == 7, solo
+    solo = find(site, '/solo-chapter-7/')
+    assert find(site, '/latest/')['chapters'] == [], 'a page of many series was taken for one'
+    assert [c['number'] for c in find(site, '/more/echo/')['chapters']] == [1, 2, 3, 4, 5]
+    toon = find(site, '/toon/list?title_no=95')['chapters']
+    assert [re.search(r'episode_no=(\d+)', c['url'])[1] for c in toon] == list('123456'), toon
+    print('finder: split lists, chapter pages, locked chapters, seasons and next links behave')
     print('collector: lazy strip, scroll-loaded, protected and non-chapter pages behave')
 
     context = browser.new_context(viewport={'width': 1320, 'height': 820})
@@ -115,11 +152,22 @@ with sync_playwright() as p:
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
 
     def reply(message): page.evaluate('m => window.__host(m)', message)
+    waiting = []
+    def queue(paused=False, reason='', url=''): return {'type': 'queue-state', 'entries': waiting, 'paused': paused, 'reason': reason, 'url': url, 'note': '', 'saved': 0}
     def host(raw):
         m = json.loads(raw); sent.append(m); a = m['action']
         if a == 'offline-list': return {'type': 'offline-list', 'chapters': chapters}
         if a == 'find-workspaces': return {'type': 'workspaces', 'items': [{'folder': 'KomaNacre-Graphics', 'date': 1798700000000, 'titles': 6}]}
         if a == 'load-workspace': return {'type': 'workspace-data', 'folder': 'KomaNacre-Graphics', 'backup': old_backup}
+        if a == 'queue-state': return queue()
+        if a == 'queue-add':
+            known = {e['url'] for e in waiting}
+            waiting.extend({**e, 'id': uuid.uuid4().hex, 'state': 'waiting', 'detail': ''} for e in m['entries'] if e['url'] not in known)
+            waiting[0].update(state='saving', detail='Opening the chapter'); return queue()
+        if a in ('queue-pause', 'queue-resume'): return queue(a == 'queue-pause')
+        if a == 'queue-remove': waiting[:] = [e for e in waiting if e['id'] not in m['ids']]; return queue()
+        if a == 'queue-scan': return {'type': 'chapters-found', 'source': 'follow', 'url': m['url'], 'result': {**listed, 'chapters': listed['chapters'] + [{'url': SITE + '/manga/glass/chapter-26/', 'label': 'Chapter 26', 'number': 26, 'locked': False}]}}
+        if a == 'offline-delete-many': chapters[:] = [c for c in chapters if c['id'] not in m['ids']]; return {'type': 'offline-list', 'chapters': chapters}
         if a == 'offline-delete': chapters[:] = [c for c in chapters if c['id'] != m['id']]; return {'type': 'offline-list', 'chapters': chapters}
         return None
     context.expose_function('__post', host)
@@ -167,6 +215,35 @@ with sync_playwright() as p:
     page.get_by_role('button', name='Save bookmark').click(); page.get_by_text('Bookmark saved').wait_for()
     page.get_by_role('button', name='Add title').click(); page.locator('[name=title]').fill('<img src=x onerror=alert(1)>'); page.get_by_role('button', name='Save title').click()
     page.get_by_text('Title saved').wait_for()
+    # Save all: the chooser, the queue, and a series that is kept up to date.
+    reply({'type': 'chapters-found', 'source': 'tab', 'url': SITE + '/manga/glass/', 'title': '', 'site': '', 'result': listed})
+    assert page.locator('.choose input:checked').count() == 24, 'chapter 3 is saved and 25 is locked'
+    shot('11-choose')
+    page.locator('[data-range=from]').fill('4'); page.locator('[data-range=to]').fill('9'); page.get_by_role('button', name='Save 6 chapters').wait_for()
+    page.get_by_role('button', name='All not saved').click(); page.locator('[name=follow]').check()
+    page.get_by_role('button', name='Save 24 chapters').click(); page.get_by_role('heading', name='Downloads').wait_for()
+    added = next(m for m in sent if m['action'] == 'queue-add')['entries']
+    assert len(added) == 24 and all(e['titleId'] == 't0' and e['series'] == 'Glass Garden' for e in added), added
+    reply({'type': 'queue-progress', 'id': waiting[0]['id'], 'text': 'Saving page 7 of 40'}); page.get_by_text('Saving page 7 of 40').wait_for()
+    waiting[1].update(state='failed', detail='The website no longer has this page.')
+    reply(queue()); shot('12-downloads'); page.get_by_text('The website no longer has this page.').wait_for()
+    reply(queue(True, 'The website wants to check who is visiting.', SITE + '/manga/glass/')); page.get_by_role('button', name='Resume').wait_for(); shot('13-paused')
+    page.get_by_role('button', name='Open the page').click(); assert sent[-1]['action'] == 'open-reader'
+    page.get_by_role('button', name='Check now').click(); page.get_by_text('1 new chapter added to downloads').wait_for()
+    assert [e['number'] for e in sent[-1]['entries']] == [26] and sent[-1]['quiet']
+    page.get_by_role('button', name='Cancel all').click(); page.get_by_role('button', name='Cancel downloads').click(); page.get_by_text('Nothing is downloading').wait_for()
+    reply({'type': 'chapters-found', 'source': 'tab', 'url': SITE + '/solo-chapter-7/', 'title': '', 'site': '', 'result': solo})
+    page.locator('[name=count]').fill('12'); shot('14-follow-links'); page.get_by_role('button', name='Start saving').click(); page.wait_for_timeout(200)
+    last = [m for m in sent if m['action'] == 'queue-add'][-1]['entries']
+    assert len(last) == 1 and last[0]['follow'] == 12 and last[0]['titleId'], last
+    page.locator('#side').get_by_role('button', name='Saved offline').click(); shot('15-series')
+    page.get_by_role('button', name='Export all').first.click(); assert sent[-1]['items'][0]['name'].endswith('Chapter 003') or sent[-1]['items'][0]['name'].endswith('Chapter 001'), sent[-1]
+    page.get_by_role('button', name='Read Chapter').first.click(); page.locator('[data-read-mode]').select_option('strip')
+    page.wait_for_function("document.querySelector('.stage img').naturalWidth === 800"); stage.evaluate('s => { s.scrollTop = 0 }'); page.locator('.stage').focus()
+    page.keyboard.press('a'); page.wait_for_timeout(700); moved = stage.evaluate('s => s.scrollTop'); page.keyboard.press('a'); assert moved > 20, moved
+    page.keyboard.press('Escape')
+    page.get_by_role('button', name='Mark Chapter 1 as read').click(); page.locator('.series', has_text='Golden Tide').get_by_role('button', name='Delete read').click()
+    page.get_by_role('button', name='Delete 1 chapter').click(); page.wait_for_timeout(200); assert len(chapters) == 1
     for name in ('Library', 'Websites', 'Chapter alerts', 'History', 'Statistics', 'Settings'):
         page.locator('#side').get_by_role('button', name=name).first.click(); shot('8-' + name.lower().replace(' ', '-'))
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), name + ' scrolls sideways'

@@ -52,7 +52,7 @@ function Set-NativePalette($palette) {
         $readerHost.BackColor = $ink
         $statusLabel.BackColor = $surface
         $statusLabel.ForeColor = $textColor
-        foreach ($button in @($back,$forward,$reload,$libraryButton,$go,$offlineButton,$closeTab,$fullButton)) {
+        foreach ($button in @($back,$forward,$reload,$libraryButton,$go,$offlineButton,$allButton,$closeTab,$fullButton)) {
             $button.BackColor = $surface
             $button.ForeColor = $textColor
             $button.FlatAppearance.MouseOverBackColor = $line

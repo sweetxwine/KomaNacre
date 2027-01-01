@@ -31,6 +31,7 @@ try {
     . (Join-Path $native 'services.ps1')
     . (Join-Path $native 'performance.ps1')
     . (Join-Path $native 'offline.ps1')
+    . (Join-Path $native 'queue.ps1')
     . (Join-Path $native 'bridge.ps1')
     . (Join-Path $native 'startup.ps1')
     [System.Windows.Forms.Application]::Run($form)

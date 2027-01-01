@@ -15,7 +15,7 @@ $form.Width = 1320
 $form.Height = 860
 $form.StartPosition = 'CenterScreen'
 $form.BackColor = $ink
-$form.MinimumSize = New-Object System.Drawing.Size(1000,560)
+$form.MinimumSize = New-Object System.Drawing.Size(1090,560)
 $form.Font = New-Object System.Drawing.Font('Segoe UI',10)
 $main = New-Object Microsoft.Web.WebView2.WinForms.WebView2
 $main.Dock = 'Fill'
@@ -99,6 +99,7 @@ Set-RoundedControl $address 7
 $go = Add-ReaderButton 'Go' 44
 $save = Add-ReaderButton 'Bookmark' 92 'Save this page as your place in a series (Ctrl+S)'
 $offlineButton = Add-ReaderButton 'Save offline' 124 'Keep the chapter on this page on this computer'
+$allButton = Add-ReaderButton 'Save all' 84 'Find every chapter of this series and save them one after another'
 $closeTab = Add-ReaderButton 'Close tab' 84 'You can also middle-click a tab'
 $fullButton = Add-ReaderButton 'Full screen' 96 'F11'
 function Resize-AddressBox {

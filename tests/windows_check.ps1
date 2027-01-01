@@ -29,9 +29,18 @@ foreach ($n in 1..12) {
 $images = (1..12 | ForEach-Object { "<img loading=lazy src=/p$_.jpg style='display:block'>" }) -join ''
 [System.IO.File]::WriteAllText((Join-Path $work 'site\chapter-3.html'), "<!doctype html><title>Glass Garden - Chapter 3</title><body style='margin:0'><h1 id=top>Top of the page</h1><main>$images</main><script>setTimeout(()=>window.open('/advert.html'),300)</script>")
 [System.IO.File]::WriteAllText((Join-Path $work 'site\other.html'), '<!doctype html><title>Other page</title><p>Nothing to save here')
+# A series of five more chapters. The last one shows a single page, so it is not worth keeping.
+foreach ($n in 5..9) {
+    $pages = if ($n -eq 8) { '<img src=/p1.jpg>' } else { (1..5 | ForEach-Object { "<img loading=lazy src=/p$_.jpg style='display:block'>" }) -join '' }
+    [System.IO.File]::WriteAllText((Join-Path $work "site\chapter-$n.html"), "<!doctype html><title>Glass Garden - Chapter $n</title><main>$pages</main><script>setTimeout(()=>{location.href='/advert.html'},2500)</script>")
+}
+$rows = (8..5 | ForEach-Object { "<li><a href=/manga/glass-garden/chapter-$_.html>Chapter $_</a></li>" }) -join ''
+[System.IO.File]::WriteAllText((Join-Path $work 'site\series.html'), "<!doctype html><title>Glass Garden</title><h1>Glass Garden</h1><ul>$rows</ul>")
 [System.IO.File]::WriteAllText((Join-Path $work 'server.js'), @'
 const fs = require('fs'), path = require('path');
 require('http').createServer((q, r) => fs.readFile(path.join(__dirname, 'site', path.basename(q.url)), (e, d) => {
+  // Chapter 7 is refused until the file called allow exists.
+  if (/chapter-7/.test(q.url) && !fs.existsSync(path.join(__dirname, 'allow'))) { r.writeHead(403, { 'Content-Type': 'text/html' }); return r.end('<title>Refused</title>'); }
   r.writeHead(e ? 404 : 200, { 'Content-Type': q.url.endsWith('.jpg') ? 'image/jpeg' : 'text/html', 'Cache-Control': 'no-store' }); r.end(d);
 })).listen(8123, '127.0.0.1');
 '@)
@@ -98,6 +107,23 @@ $steps = @(
     @{ name = 'opens a second tab and unloads the first'; go = { Click-Library '#side [data-id=sites]'; Invoke-Library "setTimeout(()=>document.querySelector('[data-action=browse-site]').click(),200)" }; until = { $script:readerTabs.Count -eq 2 -and $script:readerTabs[0].lazy -and $script:readerTabs[1].ready } }
     @{ name = 'switches back and reloads it'; go = { Switch-ReaderTab -1 }; until = { $script:activeTab -eq $script:readerTabs[0] -and $script:activeTab.ready -and (Test-Page $script:view "document.images.length===12") } }
     @{ name = 'closes a tab'; go = { Save-Screen '8-two-tabs'; Close-ReaderTab $script:readerTabs[1] }; until = { $script:readerTabs.Count -eq 1 -and $script:activeTab } }
+    @{ name = 'lists every chapter of a series'; go = {
+        $script:queueGap = 0; $script:clicked = $false
+        $address.Text = 'http://127.0.0.1:8123/manga/glass-garden/series.html'; $go.PerformClick() }; until = {
+        if (!$script:clicked) { if (Test-Page $script:view "document.readyState==='complete'&&document.title==='Glass Garden'") { $script:clicked = $true; $allButton.PerformClick() }; $false }
+        else { Test-Page $main "document.querySelectorAll('.choose input:checked').length===4&&document.querySelector('[name=series]').value==='Glass Garden'" } } }
+    @{ name = 'saves them one after another'; go = { Save-Screen '8b-choose'; Invoke-Library "document.querySelector('[name=follow]').checked=true;document.querySelector('[data-start]').click()" }; until = {
+        $numbers = @($script:offlineIndex.Values | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.titleId -eq 't0' -and @($_.pages).Count -eq 5 -and $_.missing -eq 0 } | ForEach-Object { $_.chapter })
+        $numbers -contains 5 -and $numbers -contains 6 } }
+    @{ name = 'stops and explains when the website refuses'; go = { Save-Screen '8c-downloads' }; until = { $script:queuePaused -and $script:queueReason -like 'The website refused*' -and $script:queueUrl -like '*chapter-7.html' -and (Test-Page $main "document.querySelector('.notice [data-action=queue-open]')") } }
+    @{ name = 'keeps the list on disk'; until = { @(([System.IO.File]::ReadAllText($script:queuePath) | ConvertFrom-Json).entries).Count -eq 2 } }
+    @{ name = 'resumes, and leaves out a chapter with one page'; go = { Save-Screen '8d-paused'; [System.IO.File]::WriteAllText((Join-Path $checkWork 'allow'), ''); Click-Library '[data-action=queue-resume]' }; until = {
+        $script:queue.Count -eq 1 -and $script:queue[0].state -eq 'failed' -and $script:queue[0].detail -like 'Only 1 page*' -and !$script:queueJob -and $script:queueSaved -eq 3 } }
+    @{ name = 'saves a new chapter by itself'; go = {
+        $list = Join-Path $checkWork 'site\series.html'
+        [System.IO.File]::WriteAllText($list, [System.IO.File]::ReadAllText($list).Replace('<ul>', '<ul><li><a href=/manga/glass-garden/chapter-9.html>Chapter 9</a></li>'))
+        Click-Library '[data-action=follow-check]' }; until = { @($script:offlineUrls.Keys | Where-Object { $_ -like '*chapter-9.html' }).Count -eq 1 } }
+    @{ name = 'leaves no unfinished files'; until = { !$script:queueJob -and @(Get-ChildItem -LiteralPath $script:offlineDir -Directory -Filter '.partial-*').Count -eq 0 -and $script:readerTabs.Count -eq 1 } }
     @{ name = 'changes theme'; go = { Set-ReaderWorkspaceVisible $false; Click-Library '#side [data-id=settings]'; Invoke-Library "setTimeout(()=>document.querySelector('[data-action=theme][data-id=paper]').click(),200)" }; until = { $form.BackColor.R -eq 233 } }
     @{ name = 'full screen works'; go = { Save-Screen '9-settings'; Toggle-ReaderFullscreen }; until = { if ($script:fullscreen) { Toggle-ReaderFullscreen }; !$script:fullscreen } }
 )

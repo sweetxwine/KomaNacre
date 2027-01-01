@@ -7,7 +7,9 @@ import { modal, closeModal, modalOpen, confirmAction, toast, field, select, chec
 import { loadTheme, setTheme, addTheme, setCalm, PARTS, presets, choice } from './theme.js';
 import { ui, view, sidebar, libraryResults, btn } from './views.js';
 import { cover } from './cover.js';
-import { startOffline, savedFor, chapterById, chapterLabel } from './offline.js';
+import { startOffline, savedFor, chapterById, chapterLabel, groups, setProgress } from './offline.js';
+import { queue, waiting, failed, startDownloads, startDownload, checkFollows, removeFollow } from './downloads.js';
+import { exportNames } from './plan.js';
 import { openChapter, closeReader, readerKey, readerOpen } from './offline-reader.js';
 
 const main = document.getElementById('main'), side = document.getElementById('side');
@@ -113,6 +115,15 @@ function newFromPage() {
 }
 
 // --- Actions --------------------------------------------------------------------------------
+async function deleteChapters(id, which) {
+  const group = groups().find(g => g.id === id);
+  const list = group?.chapters.filter(c => which === 'all' || store.progress[c.id]?.done) || [];
+  if (!list.length || !await confirmAction(which === 'all' ? 'Delete saved series' : 'Delete read chapters', `Delete ${plural(list.length, which === 'all' ? 'saved chapter' : 'read chapter')} of ${group.name} from this computer? This cannot be undone.`, `Delete ${plural(list.length, 'chapter')}`)) return;
+  list.forEach(c => { delete store.progress[c.id]; });
+  saveProgress();
+  send('offline-delete-many', { ids: list.map(c => c.id) });
+}
+
 const actions = {
   nav: id => navigate(id),
   menu: () => { ui.menu = !ui.menu; render(); },
@@ -176,6 +187,27 @@ const actions = {
     const linked = chapterTitle(c, store.data.titles);
     modal('Edit saved chapter', `<form data-form="offline" data-id="${id}" class="grid">${field('Page title', 'title', c.title, 'text', 'required maxlength="200"')}${select('Library title', 'titleId', [['', 'Not in my library'], ...[...store.data.titles].sort((a, b) => a.title.localeCompare(b.title)).map(t => [t.id, t.title])], linked?.id || '')}<div class="row">${field('Series name', 'series', c.series || seriesName(c.title), 'text', 'maxlength="100"')}${field('Chapter', 'chapter', chapterNumber(c) ?? '', 'number', 'min="0" step="any"')}</div><footer><button class="btn primary">Save chapter</button></footer></form>`);
   },
+
+  'toggle-read': id => { const done = !store.progress[id]?.done; setProgress(id, { done, page: 0, offset: 0 }); render(); },
+  'series-export': id => {
+    const group = groups().find(g => g.id === id);
+    if (group) send('offline-export-many', { items: exportNames(group.name, group.chapters) });
+  },
+  'series-delete-read': id => deleteChapters(id, 'read'),
+  'series-delete': id => deleteChapters(id, 'all'),
+
+  // Downloads
+  'queue-pause': () => send('queue-pause'),
+  'queue-resume': () => send('queue-resume'),
+  'queue-retry': () => send('queue-retry'),
+  'queue-remove': id => send('queue-remove', { ids: [id] }),
+  'queue-clear-failed': () => send('queue-remove', { ids: failed().map(e => e.id) }),
+  async 'queue-clear'() {
+    if (await confirmAction('Cancel downloads', `Remove ${plural(waiting().length, 'chapter')} from the list? Chapters that are already saved stay.`, 'Cancel downloads')) send('queue-remove', { ids: waiting().map(e => e.id) });
+  },
+  'queue-open': id => { const e = queue.entries.find(x => x.id === id); openWeb(e?.url || queue.url, e?.label || 'Website', '', e?.titleId); },
+  'follow-check': () => { checkFollows(true); toast('Checking for new chapters'); },
+  'follow-remove': url => { removeFollow(url); render(); },
 
   // Alerts
   'new-feed': () => modal('Add feed', `<form data-form="feed" class="grid"><p>Use a public RSS or Atom address for a series or publisher.</p>${field('Name', 'name', '', 'text', 'required maxlength="80"')}${field('Feed address', 'url', '', 'url', 'required placeholder="https://"')}<footer><button class="btn primary">Add feed</button></footer></form>`),
@@ -265,6 +297,7 @@ const forms = {
     } else store.data.collections.push(name);
     save(); closeModal(); toast(old ? 'Collection renamed' : 'Collection added');
   },
+  download: (v, id, form) => startDownload(v, form, () => navigate('downloads')),
   offline(v, id) {
     send('offline-update', { id, title: v.title.trim(), titleId: v.titleId, series: v.series.trim(), chapter: v.chapter === '' ? null : number(v.chapter) });
     closeModal();
@@ -295,7 +328,7 @@ document.addEventListener('submit', e => {
   const form = e.target, handler = forms[form.dataset.form];
   if (!handler) return;
   e.preventDefault();
-  const error = handler(Object.fromEntries(new FormData(form)), form.dataset.id || '');
+  const error = handler(Object.fromEntries(new FormData(form)), form.dataset.id || '', form);
   form.querySelector('.form-error')?.remove();
   if (error) form.querySelector('footer,button')?.insertAdjacentHTML('beforebegin', `<p class="form-error" role="alert">${esc(error)}</p>`);
 });
@@ -403,6 +436,7 @@ onChange(render);
 window.addEventListener('koma:reader-closed', render);
 render();
 startOffline(() => { if (!readerOpen()) render(); });
+startDownloads(() => { if (!readerOpen()) render(); });
 send('get-rendering-mode');
 send('reader-preferences', { preferences: store.extras.reader });
 backupNow();

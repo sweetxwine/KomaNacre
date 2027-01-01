@@ -46,6 +46,7 @@ function Open-Library {
     Restore-ReaderSession
     $sessionTimer.Start()
     $suspendTimer.Start()
+    Initialize-Queue
 }
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 100

@@ -29,6 +29,7 @@ export function openChapter(id) {
 export function closeReader() {
   if (!open) return;
   remember();
+  autoScroll(false);
   open = null;
   root.hidden = true;
   root.replaceChildren();
@@ -54,7 +55,34 @@ function endCard() {
     : '<p class="muted">This is the last chapter you have saved for this series.</p>'}<button class="btn" data-read="close">Back to library</button></div>`;
 }
 
+// Moves a long strip by itself. Any scroll by hand carries on from the new place.
+let rolling = 0;
+function autoScroll(on) {
+  cancelAnimationFrame(rolling);
+  rolling = 0;
+  const button = root.querySelector('[data-read="scroll"]');
+  if (button) { button.textContent = on ? 'Stop scroll' : 'Auto scroll'; button.setAttribute('aria-pressed', String(on)); }
+  if (!on) return;
+  let before = performance.now(), rest = 0;
+  const step = now => {
+    const stage = root.querySelector('.stage');
+    if (!open || !stage || !strip()) return autoScroll(false);
+    rest += Math.min(100, now - before) / 1000 * prefs().speed;
+    before = now;
+    const whole = Math.floor(rest);
+    if (whole) { stage.scrollTop += whole; rest -= whole; }
+    if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 1) return autoScroll(false);
+    rolling = requestAnimationFrame(step);
+  };
+  rolling = requestAnimationFrame(step);
+}
+function changeSpeed(by) {
+  prefs().speed = Math.max(20, Math.min(400, (Number(prefs().speed) || 80) + by));
+  saveExtras();
+}
+
 function draw() {
+  autoScroll(false);
   const { chapter, group } = open, p = prefs();
   root.className = strip() ? 'strip' : 'paged';
   root.innerHTML = `<header class="read-bar">
@@ -62,6 +90,7 @@ function draw() {
       <div class="read-title"><strong>${esc(group.name)}</strong><span>${esc(chapterLabel(chapter))}</span></div>
       <button class="btn small" data-read="previous" ${neighbour(-1) ? '' : 'disabled'}>Previous chapter</button>
       <button class="btn small" data-read="next" ${neighbour(1) ? '' : 'disabled'}>Next chapter</button>
+      <button class="btn small" data-read="scroll" aria-pressed="false" ${strip() ? '' : 'hidden'}>Auto scroll</button>
       <select data-read-mode aria-label="Reading layout">${modes.map(([v, l]) => `<option value="${v}" ${v === p.mode ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="read-width" ${strip() ? '' : 'hidden'}>Width <input type="range" min="400" max="1600" step="50" value="${Number(p.width)}" data-read-width></label>
       <button class="icon-btn" data-read="fullscreen" aria-label="Full screen">${icon('full')}</button>
@@ -137,6 +166,7 @@ function turn(step) {
 root.addEventListener('click', e => {
   const name = e.target.closest('[data-read]')?.dataset.read;
   if (name === 'close') return closeReader();
+  if (name === 'scroll') return autoScroll(!rolling);
   if (name === 'fullscreen') {
     if (!send('toggle-fullscreen')) document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen?.();
     return;
@@ -184,6 +214,7 @@ export function readerKey(e) {
     ArrowRight: () => turn(rtl ? -1 : 1), ArrowLeft: () => turn(rtl ? 1 : -1), PageDown: () => turn(1), PageUp: () => turn(-1),
     ' ': () => turn(e.shiftKey ? -1 : 1), Escape: closeReader,
     ']': () => neighbour(1) && openChapter(neighbour(1).id), '[': () => neighbour(-1) && openChapter(neighbour(-1).id),
+    ...(strip() ? { a: () => autoScroll(!rolling), '+': () => changeSpeed(20), '=': () => changeSpeed(20), '-': () => changeSpeed(-20) } : {}),
     Home: () => { if (strip()) root.querySelector('.stage').scrollTop = 0; else { open.page = 0; drawPage(); } },
     End: () => { if (strip()) root.querySelector('.stage').scrollTop = 1e9; else { open.page = open.chapter.pages.length - 1; drawPage(); } }
   };

@@ -51,8 +51,8 @@ export function cleanWorkspace(w) {
 
 const defaultExtras = () => ({
   reader: { zoom: 100, size: 'original', direction: 'ltr', discardIdle: false, discardOnSwitch: true },
-  offline: { mode: 'strip', width: 900, gap: 0 },
-  feeds: [], notifications: [], lastCheck: 0
+  offline: { mode: 'strip', width: 900, gap: 0, speed: 80 },
+  feeds: [], notifications: [], lastCheck: 0, follows: []
 });
 
 export function cleanExtras(raw) {
@@ -61,7 +61,10 @@ export function cleanExtras(raw) {
     ...base, ...e,
     reader: { ...base.reader, ...e.reader }, offline: { ...base.offline, ...e.offline },
     feeds: (Array.isArray(e.feeds) ? e.feeds : []).filter(f => f && webUrl(f.url)),
-    notifications: (Array.isArray(e.notifications) ? e.notifications : []).filter(n => n && webUrl(n.url))
+    notifications: (Array.isArray(e.notifications) ? e.notifications : []).filter(n => n && webUrl(n.url)),
+    follows: (Array.isArray(e.follows) ? e.follows : []).filter(f => f && webUrl(f.url)).map(f => ({
+      url: webUrl(f.url), name: text(f.name, 100), titleId: text(f.titleId, 80), known: (Array.isArray(f.known) ? f.known : []).filter(webUrl), last: count(f.last), problem: f.problem === true
+    }))
   };
 }
 

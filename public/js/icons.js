@@ -18,6 +18,8 @@ const paths = {
   tabs: '<path d="M3 8h18v12H3zM3 8V4h7l2 4"/>',
   full: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>',
   folder: '<path d="M3 20V5h7l2 3h9v12z"/>',
+  queue: '<path d="M4 5h16M4 10h16M4 15h7M17 13v7m-3-3 3 3 3-3"/>',
+  check: '<path d="m4 12 5 6L20 6"/>',
   export: '<path d="M12 15V4m-5 4 5-5 5 5M4 15v6h16v-6"/>'
 };
 

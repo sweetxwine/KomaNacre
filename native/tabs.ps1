@@ -67,7 +67,8 @@ function Select-ReaderTab($tab, $load = $true) {
 }
 function Close-ReaderTab($tab) {
     if (!$tab) { return }
-    if (Test-OfflineSaving $tab) { Stop-OfflineSave 'Saving stopped because the tab was closed.' }
+    if ($script:offlineJob -and $script:offlineJob.tab -eq $tab) { Stop-OfflineSave 'Saving stopped because the tab was closed.' }
+    if ($script:tabScan -and $script:tabScan.tab -eq $tab) { Stop-TabScan '' }
     if ($script:pendingTabs.Contains($tab)) { $script:pendingTabs.Remove($tab) }
     $index = $script:readerTabs.IndexOf($tab)
     $wasActive = ($tab -eq $script:activeTab)

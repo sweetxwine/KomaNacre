@@ -5,6 +5,7 @@ import { isDesktop } from './bridge.js';
 import { store, STATUSES, findTitle, statistics } from './store.js';
 import { offline, groups, savedFor, chapterLabel, pageUrl } from './offline.js';
 import { describe } from './offline-reader.js';
+import { queue, waiting, failed } from './downloads.js';
 import { presets, choice, isCalm } from './theme.js';
 
 export const ui = { page: 'overview', collection: '', search: '', status: 'all', sort: 'recent', menu: false, reader: null, rendering: { active: false, preferred: false } };
@@ -22,7 +23,7 @@ export function sidebar() {
   const item = (page, label, glyph, count) =>
     `<button data-action="nav" data-id="${page}" ${ui.page === page ? 'aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span>${count ? `<b>${count}</b>` : ''}</button>`;
   return `<div class="brand"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path class="pearl" d="M2 2h17l-4 17H2z"/><path d="M22 2h8v12H19zM2 22h12l-2 8H2zM17.5 17H30v13H14.5z"/></svg><span>KomaNacre</span></div>
-  <div class="links">${item('overview', 'Overview', 'home')}${item('library', 'Library', 'library', store.data.titles.length)}${item('offline', 'Saved offline', 'offline', offline.chapters.length)}${item('sites', 'Websites', 'globe')}${item('alerts', 'Chapter alerts', 'bell', unread)}${item('history', 'History', 'history')}${item('stats', 'Statistics', 'chart')}</div>
+  <div class="links">${item('overview', 'Overview', 'home')}${item('library', 'Library', 'library', store.data.titles.length)}${item('offline', 'Saved offline', 'offline', offline.chapters.length)}${isDesktop ? item('downloads', 'Downloads', 'queue', waiting().length || (failed().length ? '!' : 0)) : ''}${item('sites', 'Websites', 'globe')}${item('alerts', 'Chapter alerts', 'bell', unread)}${item('history', 'History', 'history')}${item('stats', 'Statistics', 'chart')}</div>
   <div class="links collections"><h2>Collections <button class="icon-btn" data-action="new-collection" aria-label="Add collection">${icon('plus', 15)}</button></h2>${store.data.collections.map(c =>
     `<button data-action="open-collection" data-id="${esc(c)}" ${ui.page === 'collection' && ui.collection === c ? 'aria-current="page"' : ''}><span>${esc(c)}</span><b>${store.data.titles.filter(t => t.collection === c).length || ''}</b></button>`).join('')}</div>
   <div class="links foot">${isDesktop ? `<button data-action="open-tabs">${icon('tabs')}<span>Reader tabs</span></button>` : ''}${item('settings', 'Settings', 'settings')}</div>`;
@@ -50,7 +51,7 @@ function overview() {
   const reading = recent.filter(t => t.status === 'reading').slice(0, 4);
   const saved = groups().flatMap(g => g.chapters.map(c => [c, g.name])).sort((a, b) => b[0].savedAt - a[0].savedAt).slice(0, 6);
   if (!recent.length) {
-    return `<div class="welcome"><h1>Start your shelf</h1><p>Open a website you read on, then choose Bookmark to keep your place or Save offline to keep the chapter on this computer.</p><div class="actions">${btn('nav', 'Browse websites', { id: 'sites', kind: 'primary', glyph: 'globe' })}${btn('new-title', 'Add a title by hand', { glyph: 'plus' })}${isDesktop ? btn('find-workspaces', 'Bring in my old library', { glyph: 'folder' }) : ''}</div></div>${saved.length ? `<section><h2>Saved offline</h2><div class="tiles">${saved.map(([c, n]) => chapterTile(c, n)).join('')}</div></section>` : ''}`;
+    return `<div class="welcome"><h1>Start your shelf</h1><p>Open a website you read on, then choose Bookmark to keep your place or Save all to keep the whole series on this computer.</p><div class="actions">${btn('nav', 'Browse websites', { id: 'sites', kind: 'primary', glyph: 'globe' })}${btn('new-title', 'Add a title by hand', { glyph: 'plus' })}${isDesktop ? btn('find-workspaces', 'Bring in my old library', { glyph: 'folder' }) : ''}</div></div>${saved.length ? `<section><h2>Saved offline</h2><div class="tiles">${saved.map(([c, n]) => chapterTile(c, n)).join('')}</div></section>` : ''}`;
   }
   return `<h1 class="sr">Overview</h1>${reading.length ? `<section class="spread n${reading.length}">${reading.map((t, i) => koma(t, i === 0)).join('')}</section>`
     : empty('Nothing in progress. Open a title from your library to pick it up again.', btn('nav', 'Open library', { id: 'library' }))}
@@ -84,14 +85,29 @@ function offlinePage() {
   const all = groups(), total = offline.chapters.reduce((n, c) => n + (c.bytes || 0), 0);
   const tools = isDesktop ? btn('offline-import', 'Import CBZ', { glyph: 'plus' }) + btn('offline-folder', 'Open folder', { glyph: 'folder' }) : '';
   if (!isDesktop) return head('Saved offline') + empty('Saving chapters needs the Windows app. Close this browser tab and open Start KomaNacre.cmd.');
-  if (!all.length) return head('Saved offline', tools) + empty('No chapters saved yet. Open a chapter in a reader tab and choose Save offline in the toolbar.', btn('nav', 'Browse websites', { id: 'sites', kind: 'primary' }));
+  if (!all.length) return head('Saved offline', tools) + empty('No chapters saved yet. Open a series in a reader tab and choose Save all in the toolbar, or Save offline for one chapter.', btn('nav', 'Browse websites', { id: 'sites', kind: 'primary' }));
   return head('Saved offline', tools) + `<p class="lede">${plural(offline.chapters.length, 'chapter')} on this computer, using ${bytes(total)}.</p>` + all.map(g => {
     const first = g.chapters.find(c => !store.progress[c.id]?.done) || g.chapters[0];
-    return `<section class="series"><header>${cover(g.title || { title: g.name, art: g.name.length }, { image: pageUrl(g.chapters[0], 0), saved: true })}<div><h2>${esc(g.name)}</h2><p>${plural(g.chapters.length, 'chapter')}, ${bytes(g.bytes)}</p><div class="actions">${btn('read-offline', 'Read ' + chapterLabel(first), { id: first.id, kind: 'primary' })}${g.title ? btn('details', 'Library entry', { id: g.title.id }) : ''}</div></div></header><ol>${g.chapters.map(c => {
+    return `<section class="series"><header>${cover(g.title || { title: g.name, art: g.name.length }, { image: pageUrl(g.chapters[0], 0), saved: true })}<div><h2>${esc(g.name)}</h2><p>${plural(g.chapters.length, 'chapter')}, ${bytes(g.bytes)}</p><div class="actions">${btn('read-offline', 'Read ' + chapterLabel(first), { id: first.id, kind: 'primary' })}${g.title ? btn('details', 'Library entry', { id: g.title.id }) : ''}${btn('series-export', 'Export all', { id: g.id })}${g.chapters.some(c => store.progress[c.id]?.done) ? btn('series-delete-read', 'Delete read', { id: g.id }) : ''}${btn('series-delete', 'Delete all', { id: g.id, kind: 'danger' })}</div></div></header><ol>${g.chapters.map(c => {
       const p = store.progress[c.id] || {};
-      return `<li><button class="row-open" data-action="read-offline" data-id="${c.id}"><strong>${esc(chapterLabel(c))}</strong><span>${describe(c)}${c.missing ? `, ${c.missing} missing` : ''}</span><span>${p.done ? 'Read' : p.page ? `Page ${p.page + 1}` : 'Unread'}</span></button><button class="icon-btn" data-action="offline-edit" data-id="${c.id}" aria-label="Edit ${esc(chapterLabel(c))}">${icon('edit', 16)}</button><button class="icon-btn" data-action="offline-export" data-id="${c.id}" aria-label="Export ${esc(chapterLabel(c))} as CBZ">${icon('export', 16)}</button><button class="icon-btn" data-action="offline-delete" data-id="${c.id}" aria-label="Delete ${esc(chapterLabel(c))}">${icon('trash', 16)}</button></li>`;
+      return `<li><button class="row-open" data-action="read-offline" data-id="${c.id}"><strong>${esc(chapterLabel(c))}</strong><span>${describe(c)}${c.missing ? `, ${c.missing} missing` : ''}</span><span>${p.done ? 'Read' : p.page ? `Page ${p.page + 1}` : 'Unread'}</span></button><button class="icon-btn${p.done ? ' on' : ''}" data-action="toggle-read" data-id="${c.id}" aria-pressed="${!!p.done}" aria-label="Mark ${esc(chapterLabel(c))} as read">${icon('check', 16)}</button><button class="icon-btn" data-action="offline-edit" data-id="${c.id}" aria-label="Edit ${esc(chapterLabel(c))}">${icon('edit', 16)}</button><button class="icon-btn" data-action="offline-export" data-id="${c.id}" aria-label="Export ${esc(chapterLabel(c))} as CBZ">${icon('export', 16)}</button><button class="icon-btn" data-action="offline-delete" data-id="${c.id}" aria-label="Delete ${esc(chapterLabel(c))}">${icon('trash', 16)}</button></li>`;
     }).join('')}</ol></section>`;
   }).join('');
+}
+
+function downloadsPage() {
+  const todo = waiting(), bad = failed(), current = todo.find(e => e.state === 'saving'), rest = todo.filter(e => e !== current);
+  const name = e => `<strong>${esc(e.label)}</strong><span>${esc(e.series)}</span>`;
+  const remove = e => `<button class="icon-btn" data-action="queue-remove" data-id="${esc(e.id)}" aria-label="Remove ${esc(e.label)}">${icon('close', 16)}</button>`;
+  const tools = (todo.length ? (queue.paused ? btn('queue-resume', 'Resume', { kind: 'primary' }) : btn('queue-pause', 'Pause')) + btn('queue-clear', 'Cancel all') : '');
+  const follows = store.extras.follows;
+  return head('Downloads', tools) +
+    (queue.paused && todo.length ? `<div class="notice"><p><strong>Paused.</strong> ${esc(queue.reason || 'Nothing is being saved.')}</p>${queue.url ? btn('queue-open', 'Open the page') : ''}</div>` : '') +
+    (todo.length ? `<p class="lede" role="status">${plural(todo.length, 'chapter')} to go${queue.saved ? `, ${queue.saved} saved` : ''}. You can keep reading while this runs.${queue.note ? ' ' + esc(queue.note) : ''}</p>` : empty(queue.saved ? `All done. ${plural(queue.saved, 'chapter')} saved.` : 'Nothing is downloading. Open a series in a reader tab and choose Save all in the toolbar.', queue.saved ? btn('nav', 'Read saved chapters', { id: 'offline', kind: 'primary' }) : btn('nav', 'Browse websites', { id: 'sites', kind: 'primary' }))) +
+    (current ? `<div class="now"><div><strong>${esc(current.label)}</strong><span>${esc(current.series)}</span></div><span data-progress="${esc(current.id)}">${esc(current.detail)}</span>${remove(current)}</div>` : '') +
+    (rest.length ? `<section><h2>Up next</h2><ol class="rows">${rest.slice(0, 200).map(e => `<li><div class="row-open">${name(e)}<span>${esc(e.detail)}</span></div>${remove(e)}</li>`).join('')}</ol>${rest.length > 200 ? `<p>And ${rest.length - 200} more.</p>` : ''}</section>` : '') +
+    (bad.length ? `<section><h2>Not saved</h2><div class="actions">${btn('queue-retry', 'Try again')}${btn('queue-clear-failed', 'Clear')}</div><ol class="rows failed">${bad.slice(0, 200).map(e => `<li><button class="row-open" data-action="queue-open" data-id="${esc(e.id)}">${name(e)}<small>${esc(e.detail)}</small></button>${remove(e)}</li>`).join('')}</ol></section>` : '') +
+    (follows.length ? `<section><h2>Saved automatically</h2><p>New chapters of these series are downloaded when they appear. They are checked every six hours while KomaNacre is open.</p><div class="actions">${btn('follow-check', 'Check now')}</div><ol class="rows failed">${follows.map(f => `<li><div class="row-open"><strong>${esc(f.name)}</strong><span>${esc(host(f.url))}</span><span>${f.problem ? 'Not reached' : ago(f.last)}</span></div><button class="icon-btn" data-action="follow-remove" data-id="${esc(f.url)}" aria-label="Stop saving ${esc(f.name)} automatically">${icon('close', 16)}</button></li>`).join('')}</ol></section>` : '');
 }
 
 const sitesPage = () => head('Websites', btn('new-site', 'Add website', { kind: 'primary', glyph: 'plus' })) +
@@ -119,7 +135,7 @@ function alertsPage() {
 
 function settingsPage() {
   const samples = store.data.titles.some(t => t.sample);
-  const shortcuts = [['Ctrl + K', 'Search library'], ['Ctrl + Tab', 'Next reader tab'], ['Ctrl + Shift + Tab', 'Previous reader tab'], ['Ctrl + S', 'Bookmark the page in a reader tab'], ['F11', 'Full screen'], ['Space, arrows', 'Turn pages in a saved chapter'], ['[ and ]', 'Previous and next saved chapter'], ['Esc', 'Close a dialog or saved chapter']];
+  const shortcuts = [['Ctrl + K', 'Search library'], ['Ctrl + Tab', 'Next reader tab'], ['Ctrl + Shift + Tab', 'Previous reader tab'], ['Ctrl + S', 'Bookmark the page in a reader tab'], ['F11', 'Full screen'], ['Space, arrows', 'Turn pages in a saved chapter'], ['[ and ]', 'Previous and next saved chapter'], ['A, then + or -', 'Scroll a saved chapter by itself, faster or slower'], ['Esc', 'Close a dialog or saved chapter']];
   return head('Settings') + `
     <section><h2>Appearance</h2><div class="swatches">${Object.entries(presets).map(([id, p]) => `<button data-action="theme" data-id="${esc(id)}" aria-pressed="${choice.preset === id}" style="--a:${p.bg};--b:${p.panel};--c:${p.accent};--d:${p.text}"><i></i><span>${esc(p.name)}</span></button>`).join('')}</div>
       <div class="actions"><label class="inline">Accent <input type="color" data-change="accent" value="${choice.accent || presets[choice.preset].accent}"></label>${choice.accent ? btn('reset-accent', 'Use theme accent') : ''}${btn('new-theme', 'Create theme')}</div>
@@ -136,5 +152,5 @@ function webPage() {
     `<form class="toolbar" data-form="address"><input name="url" type="url" required value="${esc(r.url)}" aria-label="Page address"><button class="btn">Go</button></form><iframe class="web" title="${esc(r.name)}" src="${esc(r.url)}" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe><p class="lede">Some websites refuse to open inside another page. The Windows app does not have this limit.</p>`;
 }
 
-const pages = { overview, library, collection: library, offline: offlinePage, sites: sitesPage, history: historyPage, stats: statsPage, alerts: alertsPage, settings: settingsPage, web: webPage };
+const pages = { overview, library, collection: library, offline: offlinePage, downloads: downloadsPage, sites: sitesPage, history: historyPage, stats: statsPage, alerts: alertsPage, settings: settingsPage, web: webPage };
 export const view = () => pages[ui.page]();

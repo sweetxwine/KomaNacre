@@ -22,6 +22,7 @@ function Set-ReaderPreferences($p) {
 }
 function Handle-AppMessage($message) {
     if (([string]$message.action).StartsWith('offline-')) { $null = Handle-OfflineMessage $message; return }
+    if (([string]$message.action).StartsWith('queue-')) { Handle-QueueMessage $message; return }
     switch ($message.action) {
         'open-reader' {
             $uri = Get-WebAddress $message.url

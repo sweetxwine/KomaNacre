@@ -172,6 +172,26 @@ button.row-open:hover { background: var(--tint); }
 #main section > p { color: var(--muted); margin-bottom: 14px; max-width: 70ch; }
 .web { width: 100%; height: 70vh; border: 1px solid var(--line); background: #fff; margin-bottom: 12px; }
 
+/* Downloads */
+.notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; border: 1px solid var(--accent); background: var(--tint); padding: 14px 18px; margin-bottom: 20px; }
+.notice p { max-width: 70ch; }
+.now { display: flex; align-items: center; gap: 18px; background: var(--panel); border-left: 5px solid var(--accent); padding: 14px 10px 14px 18px; }
+.now > div { flex: 1; min-width: 0; display: grid; }
+.now strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now span { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.row-open small { grid-column: 1 / -1; color: var(--muted); font-size: 13.5px; }
+#main section > .actions + .rows { margin-top: 14px; }
+.icon-btn.on { color: var(--accent); }
+.picks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.picks input { width: 76px; padding: 4px 8px; }
+.choose { max-height: 38vh; overflow-y: auto; border: 1px solid var(--line); background: var(--field); }
+.modal .choose label:not(.check) { display: flex; align-items: center; gap: 11px; padding: 7px 12px; color: var(--text); font-size: 15px; cursor: pointer; }
+.modal .choose label + label { border-top: 1px solid var(--line); }
+.choose input { margin: 0; flex: none; }
+.choose span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choose small { color: var(--muted); flex: none; }
+.choose label:has(:disabled) { opacity: .6; cursor: default; }
+
 /* Dialogs */
 .modal { width: min(500px, calc(100vw - 28px)); max-height: 90vh; overflow: auto; padding: 24px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
 .modal.wide { width: min(700px, calc(100vw - 28px)); }

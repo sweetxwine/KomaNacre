@@ -1,6 +1,6 @@
 # Saved chapters. Each one is a folder under offline\ holding its pages and a chapter.json.
 #
-# Saving works on the page that is open in a reader tab. page\collect-pages.js lists the chapter
+# Saving works on a page that is open in a reader tab or in the download queue. page\collect-pages.js lists the chapter
 # images the page shows, and the browser then hands over the copies it has already loaded
 # (Page.getResourceContent). Nothing is requested from the website a second time, and pages that
 # a site draws in a protected way are not available to it.
@@ -62,37 +62,27 @@ function Complete-OfflineFolder($id, $partial, $chapter) {
     Read-OfflineChapter $id
 }
 
-# --- Saving the chapter in a reader tab ---
-function Test-OfflineSaving($tab) { return [bool]($script:offlineJob -and $tab -and $script:offlineJob.tab -eq $tab) }
-function Update-OfflineButton {
-    $offlineButton.Text = if (Test-OfflineSaving $script:activeTab) { 'Stop saving' }
-        elseif ($script:activeTab -and $script:offlineUrls.ContainsKey([string]$script:activeTab.url)) { 'Save again' }
-        else { 'Save offline' }
-}
-function Stop-OfflineSave($text) {
-    $job = $script:offlineJob
-    $script:offlineJob = $null
-    $offlineTimer.Stop()
-    if ($job -and (Test-Path -LiteralPath $job.partial)) { Remove-Item -LiteralPath $job.partial -Recurse -Force -ErrorAction SilentlyContinue }
-    Update-OfflineButton
-    if ($text) { Show-ReaderStatus $text }
-}
-function Start-OfflineSave {
-    $tab = $script:activeTab
-    if (Test-OfflineSaving $tab) { Stop-OfflineSave 'Saving stopped. Nothing was kept.'; return }
-    if ($script:offlineJob) { Show-ReaderStatus 'Another chapter is still being saved. Try again when it finishes.'; return }
-    if (!$tab -or !$tab.ready -or !$tab.control -or !$tab.control.CoreWebView2) { Show-ReaderStatus 'Wait for the page to open, then save it.'; return }
+# --- Saving a chapter from a loaded page ---
+# The Save offline button and the download queue (native\queue.ps1) share these steps. A job that
+# belongs to the queue has an entry, and reports there instead of in the line under the page.
+function New-SaveJob($core, $url) {
     $id = [Guid]::NewGuid().ToString('N')
-    $script:offlineJob = @{
-        id = $id; tab = $tab; core = $tab.control.CoreWebView2; url = [string]$tab.url
+    return @{
+        id = $id; tab = $null; entry = $null; core = $core; url = [string]$url
         partial = (Join-Path $script:offlineDir ".partial-$id")
-        state = 'collect'; task = (Invoke-PageScript $tab.control.CoreWebView2 $script:collectScript)
+        state = 'collect'; task = (Invoke-PageScript $core $script:collectScript)
         deadline = [DateTime]::UtcNow.AddMinutes(4); frame = ''; result = $null
         index = 0; saved = (New-Object System.Collections.ArrayList); missing = 0; bytes = [long]0
     }
-    Update-OfflineButton
-    Show-ReaderStatus 'Finding the pages in this chapter...' $true
-    $offlineTimer.Start()
+}
+function Remove-JobFiles($job) {
+    if ($job -and $job.partial -and (Test-Path -LiteralPath $job.partial)) { Remove-Item -LiteralPath $job.partial -Recurse -Force -ErrorAction SilentlyContinue }
+}
+function Show-JobStatus($job, $text) {
+    if ($job.entry) { Set-QueueProgress $job.entry $text } else { Show-ReaderStatus $text $true }
+}
+function Stop-SaveJob($job, $text) {
+    if ($job.entry) { Complete-QueueEntry $job $text } else { Stop-OfflineSave $text }
 }
 function Request-OfflinePage($job) {
     $request = @{ frameId = $job.frame; url = [string]$job.result.pages[$job.index].url } | ConvertTo-Json -Compress
@@ -128,31 +118,23 @@ function Save-OfflinePage($job) {
     if (!$stored) { $job.missing++ }
     $job.index++
 }
-function Complete-OfflineSave($job) {
-    if ($job.saved.Count -eq 0) { Stop-OfflineSave 'The pages could not be read. Reload the page, scroll through it once, and save it again.'; return }
+# Writes chapter.json and puts the chapter in the library, in place of an earlier copy.
+function Save-OfflineRecord($job) {
+    $entry = $job.entry
+    $context = if ($job.tab) { $job.tab.context } else { @{} }
     $earlier = $script:offlineUrls[$job.url]
     $chapter = [ordered]@{
-        version = 1; id = $job.id; title = [string]$job.result.title; series = ''; chapter = $null
-        titleId = ''; contextTitleId = [string]$job.tab.context.title; site = [string]$job.tab.context.site
+        version = 1; id = $job.id; title = [string]$job.result.title
+        series = $(if ($entry) { [string]$entry.series } else { '' }); chapter = $(if ($entry) { $entry.number } else { $null })
+        titleId = $(if ($entry) { [string]$entry.titleId } else { '' }); contextTitleId = [string]$context.title; site = [string]$context.site
         url = $job.url; savedAt = (Get-UnixTime); bytes = $job.bytes; missing = $job.missing
         pages = $job.saved.ToArray()
     }
     Complete-OfflineFolder $job.id $job.partial $chapter
     if ($earlier) { try { Remove-OfflineChapter $earlier } catch { } }
-    $count = $job.saved.Count
-    $text = if ($job.missing) { "Saved $count of $($count + $job.missing) pages. Scroll through the whole chapter, then choose Save again to fill the gaps." }
-        elseif ($count -le 2) { "Saved $count page(s), which is all this page shows. If the website has a long strip or all pages view, switch to it and save again." }
-        else { "Saved offline: $count pages, $([Math]::Max(1, [Math]::Round($job.bytes / 1MB))) MB. Find it in the library under Saved offline." }
-    $script:offlineJob = $null
-    $offlineTimer.Stop()
-    Update-OfflineButton
-    Show-ReaderStatus $text
-    Send-OfflineChapters
 }
-function Step-OfflineSave {
-    $job = $script:offlineJob
-    if (!$job) { $offlineTimer.Stop(); return }
-    if ([DateTime]::UtcNow -gt $job.deadline) { Stop-OfflineSave 'Saving took too long and was stopped. Reload the page and try again.'; return }
+function Step-SaveJob($job) {
+    if ([DateTime]::UtcNow -gt $job.deadline) { Stop-SaveJob $job 'Saving took too long and was stopped. Reload the page and try again.'; return }
     if (!$job.task.IsCompleted) { return }
     switch ($job.state) {
         'collect' {
@@ -164,7 +146,7 @@ function Step-OfflineSave {
             $status = Read-PageResult $job.task
             if (!$status) { throw 'The tab moved to another page.' }
             if ($status.state -eq 'working') {
-                if ($status.total) { Show-ReaderStatus "Loading pages: $([int]$status.done) of $([int]$status.total)" $true }
+                if ($status.total) { Show-JobStatus $job "Loading pages: $([int]$status.done) of $([int]$status.total)" }
                 $job.task = Invoke-PageScript $job.core 'window.__komaOffline || null'
                 return
             }
@@ -172,7 +154,7 @@ function Step-OfflineSave {
             if ($job.result.state -ne 'ready') {
                 $reason = if ($job.result.reason -eq 'protected') { 'This website protects its pages, so this chapter cannot be saved offline. Check whether the publisher''s own app offers downloads.' }
                     else { 'No chapter images were found here. Open the chapter itself, wait for the first pages to appear, and try again.' }
-                Stop-OfflineSave $reason
+                Stop-SaveJob $job $reason
                 return
             }
             $job.result.pages = @($job.result.pages | Select-Object -First 500)
@@ -192,16 +174,63 @@ function Step-OfflineSave {
         'pages' {
             Save-OfflinePage $job
             $total = $job.result.pages.Count
-            if ($job.index -ge $total) { Complete-OfflineSave $job; return }
-            Show-ReaderStatus "Saving page $($job.index + 1) of $total" $true
-            Request-OfflinePage $job
+            if ($job.index -lt $total) {
+                Show-JobStatus $job "Saving page $($job.index + 1) of $total"
+                Request-OfflinePage $job
+            }
+            elseif ($job.saved.Count -eq 0) { Stop-SaveJob $job 'The pages could not be read. Reload the page, scroll through it once, and save it again.' }
+            elseif ($job.entry) { Complete-QueueEntry $job '' }
+            else { Complete-OfflineSave $job }
         }
     }
+}
+
+# --- The Save offline button ---
+function Test-OfflineSaving($tab) {
+    return [bool]($tab -and (($script:offlineJob -and $script:offlineJob.tab -eq $tab) -or ($script:tabScan -and $script:tabScan.tab -eq $tab)))
+}
+function Update-OfflineButton {
+    $offlineButton.Text = if ($script:offlineJob -and $script:activeTab -and $script:offlineJob.tab -eq $script:activeTab) { 'Stop saving' }
+        elseif ($script:activeTab -and $script:offlineUrls.ContainsKey([string]$script:activeTab.url)) { 'Save again' }
+        else { 'Save offline' }
+}
+function Stop-OfflineSave($text) {
+    $job = $script:offlineJob
+    $script:offlineJob = $null
+    $offlineTimer.Stop()
+    Remove-JobFiles $job
+    Update-OfflineButton
+    if ($text) { Show-ReaderStatus $text }
+}
+function Start-OfflineSave {
+    $tab = $script:activeTab
+    if ($script:offlineJob -and $script:offlineJob.tab -eq $tab) { Stop-OfflineSave 'Saving stopped. Nothing was kept.'; return }
+    if ($script:offlineJob) { Show-ReaderStatus 'Another chapter is still being saved. Try again when it finishes.'; return }
+    if (!$tab -or !$tab.ready -or !$tab.control -or !$tab.control.CoreWebView2) { Show-ReaderStatus 'Wait for the page to open, then save it.'; return }
+    $job = New-SaveJob $tab.control.CoreWebView2 $tab.url
+    $job.tab = $tab
+    $script:offlineJob = $job
+    Update-OfflineButton
+    Show-ReaderStatus 'Finding the pages in this chapter...' $true
+    $offlineTimer.Start()
+}
+function Complete-OfflineSave($job) {
+    Save-OfflineRecord $job
+    $count = $job.saved.Count
+    $text = if ($job.missing) { "Saved $count of $($count + $job.missing) pages. Scroll through the whole chapter, then choose Save again to fill the gaps." }
+        elseif ($count -le 2) { "Saved $count page(s), which is all this page shows. If the website has a long strip or all pages view, switch to it and save again." }
+        else { "Saved offline: $count pages, $([Math]::Max(1, [Math]::Round($job.bytes / 1MB))) MB. Find it in the library under Saved offline." }
+    $script:offlineJob = $null
+    $offlineTimer.Stop()
+    Update-OfflineButton
+    Show-ReaderStatus $text
+    Send-OfflineChapters
 }
 $offlineTimer = New-Object System.Windows.Forms.Timer
 $offlineTimer.Interval = 30
 $offlineTimer.Add_Tick({
-    try { Step-OfflineSave } catch { Stop-OfflineSave "The chapter could not be saved. $($_.Exception.Message)" }
+    if (!$script:offlineJob) { $offlineTimer.Stop(); return }
+    try { Step-SaveJob $script:offlineJob } catch { Stop-OfflineSave "The chapter could not be saved. $($_.Exception.Message)" }
 })
 $offlineButton.Add_Click({ try { Start-OfflineSave } catch { Stop-OfflineSave 'The page is not ready yet. Try again in a moment.' } })
 
@@ -297,15 +326,39 @@ function Write-ComicArchive($chapter, $target) {
     if ([System.IO.File]::Exists($target)) { [System.IO.File]::Delete($target) }
     [System.IO.File]::Move($temporary, $target)
 }
+function Get-SafeFileName($text) {
+    $name = [string]$text
+    foreach ($character in [System.IO.Path]::GetInvalidFileNameChars()) { $name = $name.Replace([string]$character, ' ') }
+    $name = $name.Trim().TrimEnd('.')
+    if (!$name) { $name = 'Chapter' }
+    return $name.Substring(0, [Math]::Min(120, $name.Length))
+}
+function Export-ComicArchives($items) {
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dialog.Description = 'Choose where to put the CBZ files. Files with the same name are replaced.'
+    try {
+        if ($dialog.ShowDialog($form) -ne [System.Windows.Forms.DialogResult]::OK) { return }
+        $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+        $done = 0
+        foreach ($item in $items) {
+            $id = [string]$item.id
+            if (!(Test-OfflineId $id) -or !$script:offlineIndex.ContainsKey($id)) { continue }
+            Write-ComicArchive ($script:offlineIndex[$id] | ConvertFrom-Json) (Join-Path $dialog.SelectedPath ((Get-SafeFileName $item.name) + '.cbz'))
+            $done++
+        }
+        Send-App 'offline-message' @{ text = "Exported as CBZ: $done" }
+    } finally {
+        $form.Cursor = [System.Windows.Forms.Cursors]::Default
+        $dialog.Dispose()
+    }
+}
 function Export-ComicArchive($id) {
     if (!(Test-OfflineId $id) -or !$script:offlineIndex.ContainsKey($id)) { return }
     $chapter = $script:offlineIndex[$id] | ConvertFrom-Json
-    $name = [string]$chapter.title
-    foreach ($character in [System.IO.Path]::GetInvalidFileNameChars()) { $name = $name.Replace([string]$character, ' ') }
     $dialog = New-Object System.Windows.Forms.SaveFileDialog
     $dialog.Title = 'Export chapter'
     $dialog.Filter = 'Comic archive (*.cbz)|*.cbz'
-    $dialog.FileName = $name.Trim().TrimEnd('.') + '.cbz'
+    $dialog.FileName = (Get-SafeFileName $chapter.title) + '.cbz'
     try {
         if ($dialog.ShowDialog($form) -ne [System.Windows.Forms.DialogResult]::OK) { return }
         Write-ComicArchive $chapter $dialog.FileName
@@ -317,6 +370,14 @@ function Handle-OfflineMessage($message) {
         switch ($message.action) {
             'offline-list' { Send-OfflineChapters; return $true }
             'offline-delete' { Remove-OfflineChapter ([string]$message.id); Send-OfflineChapters; Send-App 'offline-message' @{ text = 'Chapter deleted.' }; return $true }
+            'offline-delete-many' {
+                $ids = @($message.ids)
+                foreach ($id in $ids) { Remove-OfflineChapter ([string]$id) }
+                Send-OfflineChapters
+                Send-App 'offline-message' @{ text = "Chapters deleted: $($ids.Count)" }
+                return $true
+            }
+            'offline-export-many' { Export-ComicArchives @($message.items); return $true }
             'offline-update' { Update-OfflineChapter $message; Send-OfflineChapters; Send-App 'offline-message' @{ text = 'Chapter saved.' }; return $true }
             'offline-import' { Import-ComicArchives; return $true }
             'offline-export' { Export-ComicArchive ([string]$message.id); return $true }
