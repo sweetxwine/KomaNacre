@@ -84,7 +84,7 @@ if WINDOWS:
     HOME = pathlib.Path(os.environ['LOCALAPPDATA']) / 'Programs' / 'KomaNacre'
     DATA = work / 'data'
     old = work / 'Downloads' / 'KomaNacre-old'
-    env = {**os.environ, 'KOMANACRE_DATA': str(DATA), 'KOMANACRE_OLD': str(work / 'Downloads'), 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': f'--remote-debugging-port={PORT} --remote-allow-origins=*'}
+    env = {**os.environ, 'KOMANACRE_DATA': str(DATA), 'KOMANACRE_OLD': str(work / 'Downloads'), 'KOMANACRE_TEST_PORT': str(PORT)}
     process = None
     def window(): return auto.WindowControl(searchDepth=1, ProcessId=process.pid)
     def press(name):

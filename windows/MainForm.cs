@@ -41,7 +41,8 @@ namespace KomaNacre
 
         public MainForm(string[] archives, bool forceSoftware)
         {
-            using (var graphics = CreateGraphics()) scale = graphics.DpiX / 96f;
+            // Not CreateGraphics: that creates the window now, before its size is known, and it opens off-centre.
+            using (var graphics = Graphics.FromHwnd(IntPtr.Zero)) scale = graphics.DpiX / 96f;
             archivesToOpen = archives;
             softwareRendering = forceSoftware || PreferredSoftwareRendering();
             Text = softwareRendering ? "KomaNacre (software rendering)" : "KomaNacre";
@@ -178,7 +179,10 @@ namespace KomaNacre
         {
             try
             {
-                var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = softwareRendering ? "--disable-gpu" : "" };
+                var arguments = softwareRendering ? "--disable-gpu" : "";
+                // Only for tests/app_check.py, which looks into the pages of the running app.
+                if (int.TryParse(Environment.GetEnvironmentVariable("KOMANACRE_TEST_PORT"), out var port)) arguments += $" --remote-debugging-port={port}";
+                var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = arguments };
                 environment = await CoreWebView2Environment.CreateAsync(null, Files.Browser, options);
                 await library.EnsureCoreWebView2Async(environment);
             }
