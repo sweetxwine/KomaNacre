@@ -174,6 +174,9 @@ namespace KomaNacre
                 navigation = e.NavigationId;
                 done = shown = false;
             };
+            // Cancelling above keeps the page in place, but by then the request may be on its way. This stops that too.
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Document);
+            core.WebResourceRequested += (s, e) => { if (locked) e.Response = core.Environment.CreateWebResourceResponse(null, 204, "No Content", ""); };
             core.ContentLoading += (s, e) => { if (e.NavigationId == navigation) shown = true; };
             core.NavigationCompleted += (s, e) =>
             {
