@@ -9,7 +9,7 @@ import { loadTheme, setTheme, addTheme, setCalm, PARTS, presets, choice } from '
 import { ui, view, sidebar, tabbar, libraryResults, btn } from './views.js';
 import { cover } from './cover.js';
 import { startOffline, savedFor, chapterById, chapterLabel, groups, setProgress } from './offline.js';
-import { downloads, queue, waiting, failed, startDownloads, startDownload, checkFollows, removeFollow } from './downloads.js';
+import { downloads, queue, waiting, failed, startDownloads, continueDownloads, startDownload, checkFollows, removeFollow } from './downloads.js';
 import { exportNames } from './plan.js';
 import { openChapter, closeReader, readerKey, readerOpen, savedChanged } from './offline-reader.js';
 
@@ -449,6 +449,7 @@ on('rendering-mode', message => {
 });
 on('host', message => {
   ui.version = String(message.version || '');
+  continueDownloads(message.queue);
   if (ui.page === 'settings') render();
   setTimeout(checkUpdate, 15000);
 });

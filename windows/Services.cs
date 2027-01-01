@@ -51,7 +51,8 @@ namespace KomaNacre
         {
             switch ((string)m["action"])
             {
-                case "hello": Send("host", new JObject { ["platform"] = "windows", ["version"] = Version }); break;
+                case "hello": Send("host", new JObject { ["platform"] = "windows", ["version"] = Version, ["queue"] = File.Exists(Files.Queue) ? File.ReadAllText(Files.Queue) : "" }); break;
+                case "keep-queue": Files.WriteSafely(Files.Queue, (string)m["text"]); break;
                 case "open-reader":
                     var uri = Files.WebAddress((string)m["url"]);
                     if (uri != null) OpenTab(uri.AbsoluteUri, (string)m["site"], (string)m["title"], (string)m["name"]);

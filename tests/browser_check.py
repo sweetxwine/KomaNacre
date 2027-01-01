@@ -77,6 +77,7 @@ for port in (8123, 8124):
 def collect(page, path):
     """The same steps as native/offline.ps1."""
     page.goto(SITE + path)
+    if path == '/blob': page.wait_for_function('document.images.length === 4')
     page.evaluate((ROOT / 'page/collect-pages.js').read_text())
     page.wait_for_function('window.__komaOffline.state === "finished"', timeout=60000)
     return page.evaluate('window.__komaOffline.result')

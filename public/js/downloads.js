@@ -7,10 +7,13 @@ import { createQueue } from './queue.js';
 import { planChapters, pick, queueEntry, newChapters, sameUrl } from './plan.js';
 
 const QUEUE = 'komanacre.queue.v1';
+let kept = null;
 let changed = () => {};
 export const downloads = createQueue({
   send, same: sameUrl, newId: uid, changed: () => changed(), found: followResult,
-  read: () => readJson(QUEUE, null), write: value => localStorage.setItem(QUEUE, JSON.stringify(value)),
+  // The app keeps its own copy of the list, because a browser can take a minute to write its storage
+  // to disk. Without it, a crash or power cut would lose what was still to be downloaded.
+  read: () => kept ?? readJson(QUEUE, null), write: value => { const text = JSON.stringify(value); localStorage.setItem(QUEUE, text); send('keep-queue', { text }); },
   notify: text => send('notify', { text }), wifiOnly: () => isAndroid && store.extras.wifiOnly,
   isSaved: url => { const wanted = sameUrl(url); return offline.chapters.some(c => sameUrl(c.url) === wanted); }
 });
@@ -134,6 +137,13 @@ function followResult(url, result) {
   changed();
 }
 
+/** Called once the app has said hello, with its copy of the list. */
+export function continueDownloads(text) {
+  try { kept = JSON.parse(text); } catch { kept = null; }
+  downloads.start();
+  kept = null;
+}
+
 export function startDownloads(onChanged) {
   changed = onChanged;
   // Only the one line changes here, so the page is not drawn again for every image.
@@ -146,7 +156,6 @@ export function startDownloads(onChanged) {
   on('wake', downloads.step);
   on('chapters-found', choose);
   if (!isApp) return;
-  downloads.start();
   setTimeout(checkFollows, 20000);
   setInterval(checkFollows, 300000);
 }

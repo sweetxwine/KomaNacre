@@ -16,6 +16,7 @@ namespace KomaNacre
         public static readonly string Backups = Path.Combine(Data, "KomaNacre Backups");
         public static readonly string Session = Path.Combine(Data, "reader-session.json");
         public static readonly string Graphics = Path.Combine(Data, "graphics-settings.json");
+        public static readonly string Queue = Path.Combine(Data, "download-queue.json");
         public static readonly string OpenRequests = Path.Combine(Data, "open-requests.txt");
 
         public static string PageScript(string name) => File.ReadAllText(Path.Combine(Program, "page", name));

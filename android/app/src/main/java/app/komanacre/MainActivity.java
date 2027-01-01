@@ -30,6 +30,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -130,9 +131,16 @@ public final class MainActivity extends Activity {
         switch (m.getString("action")) {
             case "hello":
                 libraryReady = true;
-                send("host", new JSONObject().put("platform", "android").put("version", BuildConfig.VERSION_NAME));
+                String queue = "";
+                try (InputStream in = new FileInputStream(new File(getFilesDir(), "download-queue.json"))) { queue = new String(ChapterStore.readAll(in, 32 << 20), StandardCharsets.UTF_8); } catch (IOException ignored) { }
+                send("host", new JSONObject().put("platform", "android").put("version", BuildConfig.VERSION_NAME).put("queue", queue));
                 importWaiting();
                 break;
+            case "keep-queue": {
+                String text = m.getString("text");
+                files.execute(() -> { try { ChapterStore.writeSafely(new File(getFilesDir(), "download-queue.json"), text); } catch (IOException ignored) { } });
+                break;
+            }
             case "open-reader":
                 if (Sites.isWeb(Uri.parse(m.getString("url")))) reader.open(m.getString("url"), m.optString("site"), m.optString("title"), m.optString("name"));
                 break;

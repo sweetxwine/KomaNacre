@@ -23,6 +23,8 @@ The interface is served from `https://app.komanacre.example` and saved chapters 
 3. `public/js/queue.js` holds the queue and every rule about it: the order, the pause of four to six seconds between chapters, when to wait, when to try again, and when to stop. It sends `job-start` for one address at a time.
 4. The worker (`Worker.cs`, `Worker.java`) opens that address in a page behind the library, runs `page/collect-pages.js`, stores the images and answers with `job-done` and an outcome: `ready`, `failed`, `refused`, `limited`, `offline`, `metered` or `space`.
 
+The app stores the queue in `download-queue.json` after every change, and hands it back when the page says `hello`. Browser storage can take a minute to reach the disk, so a crash would lose it.
+
 Timing goes through the app (`wake`), because browsers slow down timers in pages that are not visible.
 
 Windows asks the browser for each image it has already loaded (`Page.getResourceContent`), so nothing is requested twice. Android has no such call, so the app requests the images again with the page's own cookies, browser name and referrer.
