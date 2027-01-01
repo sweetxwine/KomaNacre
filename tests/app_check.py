@@ -53,7 +53,7 @@ def evaluate(part, script):
         if target.get('type') != 'page' or part not in target.get('url', ''): continue
         socket = websocket.create_connection(target['webSocketDebuggerUrl'], timeout=20, suppress_origin=True)
         try:
-            socket.send(json.dumps({'id': 1, 'method': 'Runtime.evaluate', 'params': {'expression': script, 'returnByValue': True, 'awaitPromise': True, 'userGesture': True}}))
+            socket.send(json.dumps({'id': 1, 'method': 'Runtime.evaluate', 'params': {'expression': script, 'returnByValue': True, 'awaitPromise': True, 'userGesture': False}}))
             while True:
                 answer = json.loads(socket.recv())
                 if answer.get('id') == 1: break
