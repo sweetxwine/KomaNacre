@@ -1,42 +1,38 @@
 # Architecture
 
+One interface and one set of page scripts, with a small native app around them on each platform.
+
 | Folder | What it holds |
 | --- | --- |
-| `KomaNacre.ps1` | Entry point. Loads the files in `native/` in order. |
-| `native/` | The Windows host in PowerShell and WinForms: window, tabs, session, memory, backups, feeds, saved chapters. |
-| `page/` | Scripts that run inside website tabs: title and cover, scroll position, reading preferences, chapter images. |
-| `public/` | The library interface. Plain ES modules with no build step. |
-| `tests/` | `npm test` for library logic. `browser_check.py` drives the interface and page collector in Chrome. |
+| `public/` | The library, reader and download queue. Plain ES modules with no build step. |
+| `page/` | Scripts that run inside websites: title and cover, scroll position, reading preferences, chapter list, chapter images. |
+| `windows/` | The Windows app in C# with WebView2, and its installer. |
+| `android/` | The Android app in Java with the system WebView. No libraries. |
+| `tests/` | `npm test` for logic, `browser_check.py` for the interface in Chrome, `app_check.py` for the real apps. |
 
 ## Messages
 
-`public/js/bridge.js` and `native/bridge.ps1` are the two ends of one channel. The interface posts `{ action }` and Windows answers with `{ type }`. Website tabs use a separate handler that accepts only tab switching, search, bookmark and full screen, because any website can post to it.
+`public/js/bridge.js` is the page's end of the channel. The page sends `{ action }` and the app answers with `{ type }`. The other ends are `Handle` in `windows/Services.cs` and `handle` in `MainActivity.java`.
 
-The interface is served from `https://app.komanacre.example` and saved chapters from `https://offline.komanacre.example`. Both are folder mappings that exist only in the library view, so websites cannot read them.
+The interface is served from `https://app.komanacre.example` and saved chapters from `https://offline.komanacre.example`. Both exist only inside the library view, so websites cannot read them. On Windows, website tabs can send a few harmless messages, such as switching tabs. On Android they have no bridge at all.
 
-## Saving a chapter
+## Downloads
 
-1. `page/collect-pages.js` waits for the page's images to load and lists those in the element that holds most of the chapter. Canvas and blob images are reported as protected.
-2. `native/offline.ps1` asks the browser for each loaded image with `Page.getResourceContent`. This makes no new request.
-3. Each image is checked by its file signature and written to `offline/.partial-<id>`.
-4. `chapter.json` is written last and the folder is renamed to `offline/<id>`. Interrupted saves are removed at the next start.
-
-## Saving a whole series
-
-1. **Save all** runs `page/find-chapters.js` in the tab. It groups links by the part of the address in front of the chapter number, reads further list pages of the same website, and marks chapters that look locked. On a chapter page it looks for the series page first.
+1. **Save all** runs `page/find-chapters.js` in the tab. It groups links by the part of the address in front of the chapter number, reads further list pages of the same website, and marks chapters that look locked.
 2. `public/js/plan.js` decides which chapters are new, and `public/js/downloads.js` shows the chooser and the Downloads page.
-3. `native/queue.ps1` opens the chapters one at a time in its own WebView2, which sits behind the library, and runs the steps above. Saved chapters get the series, number and library title that were chosen.
+3. `public/js/queue.js` holds the queue and every rule about it: the order, the pause of four to six seconds between chapters, when to wait, when to try again, and when to stop. It sends `job-start` for one address at a time.
+4. The worker (`Worker.cs`, `Worker.java`) opens that address in a page behind the library, runs `page/collect-pages.js`, stores the images and answers with `job-done` and an outcome: `ready`, `failed`, `refused`, `limited`, `offline`, `metered` or `space`.
 
-The queue is kept in `offline-queue.json` and carries on after a restart. It waits four to six seconds between chapters. A 429 answer makes it wait two and then ten minutes. A refusal, a visitor check, or three failures in a row pause it: it never tries to get past a check. Once a chapter is open, its page cannot navigate elsewhere, so adverts cannot replace it.
+Timing goes through the app (`wake`), because browsers slow down timers in pages that are not visible.
 
-Where a website has no readable list, an entry with `follow` saves a chapter and then adds the one its next link points to.
+Windows asks the browser for each image it has already loaded (`Page.getResourceContent`), so nothing is requested twice. Android has no such call, so the app requests the images again with the page's own cookies, browser name and referrer.
 
-Followed series are stored in `extras.follows` with the addresses already seen, so they are part of the backup.
+Once a chapter is open its page cannot navigate elsewhere, so adverts cannot replace it. A refusal or a visitor check pauses the queue.
 
 ## Stored data
 
-Library data keeps the 1.x storage keys and backup format. `store.js` checks and fills in everything it loads, so older backups work.
+Library data keeps the 1.x storage keys and backup format. `store.js` checks and fills in everything it loads, so older backups work. A chapter is a folder with its images and a `chapter.json`, written as `.partial-<id>` and renamed when complete. The format is the same on both platforms.
 
-## Scripts in website tabs
+## Scripts in website tabs on Windows
 
-Use `Invoke-PageScript` and never `ExecuteScriptAsync` in reader tabs. WebView2 treats the second as a click by the person, and a page can then open advert windows.
+Use `PageTools.Run` and never `ExecuteScriptAsync`. WebView2 treats the second as a click by the person, and a page can then open advert windows.

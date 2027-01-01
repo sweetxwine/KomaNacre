@@ -74,3 +74,13 @@ export function exportNames(name, chapters) {
     return { id: c.id, name: unique };
   });
 }
+
+/** Pages that are shown together. The first page stands alone, like a cover, and so does a wide one. */
+export function spreads(pages, two) {
+  const wide = p => p.width > p.height, list = [];
+  for (let i = 0; i < pages.length; i++) {
+    if (two && i > 0 && i + 1 < pages.length && !wide(pages[i]) && !wide(pages[i + 1])) { list.push([i, i + 1]); i++; }
+    else list.push([i]);
+  }
+  return list;
+}

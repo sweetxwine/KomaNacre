@@ -1,14 +1,14 @@
 import { esc, plural, ago, bytes, host } from './util.js';
 import { icon } from './icons.js';
 import { cover } from './cover.js';
-import { isDesktop } from './bridge.js';
+import { isApp, isWindows, isAndroid } from './bridge.js';
 import { store, STATUSES, findTitle, statistics } from './store.js';
 import { offline, groups, savedFor, chapterLabel, pageUrl } from './offline.js';
 import { describe } from './offline-reader.js';
 import { queue, waiting, failed } from './downloads.js';
 import { presets, choice, isCalm } from './theme.js';
 
-export const ui = { page: 'overview', collection: '', search: '', status: 'all', sort: 'recent', menu: false, reader: null, rendering: { active: false, preferred: false } };
+export const ui = { page: 'overview', collection: '', search: '', status: 'all', sort: 'recent', menu: false, reader: null, rendering: { active: false, preferred: false }, version: '', update: null };
 
 export const btn = (action, label, { id = '', kind = '', glyph = '', attrs = '' } = {}) =>
   `<button type="button" class="btn ${kind}" data-action="${action}" data-id="${esc(id)}" ${attrs}>${glyph ? icon(glyph, 16) : ''}${esc(label)}</button>`;
@@ -23,10 +23,17 @@ export function sidebar() {
   const item = (page, label, glyph, count) =>
     `<button data-action="nav" data-id="${page}" ${ui.page === page ? 'aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span>${count ? `<b>${count}</b>` : ''}</button>`;
   return `<div class="brand"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path class="pearl" d="M2 2h17l-4 17H2z"/><path d="M22 2h8v12H19zM2 22h12l-2 8H2zM17.5 17H30v13H14.5z"/></svg><span>KomaNacre</span></div>
-  <div class="links">${item('overview', 'Overview', 'home')}${item('library', 'Library', 'library', store.data.titles.length)}${item('offline', 'Saved offline', 'offline', offline.chapters.length)}${isDesktop ? item('downloads', 'Downloads', 'queue', waiting().length || (failed().length ? '!' : 0)) : ''}${item('sites', 'Websites', 'globe')}${item('alerts', 'Chapter alerts', 'bell', unread)}${item('history', 'History', 'history')}${item('stats', 'Statistics', 'chart')}</div>
+  <div class="links">${item('overview', 'Overview', 'home')}${item('library', 'Library', 'library', store.data.titles.length)}${item('offline', 'Saved offline', 'offline', offline.chapters.length)}${isApp ? item('downloads', 'Downloads', 'queue', waiting().length || (failed().length ? '!' : 0)) : ''}${item('sites', 'Websites', 'globe')}${item('alerts', 'Chapter alerts', 'bell', unread)}${item('history', 'History', 'history')}${item('stats', 'Statistics', 'chart')}</div>
   <div class="links collections"><h2>Collections <button class="icon-btn" data-action="new-collection" aria-label="Add collection">${icon('plus', 15)}</button></h2>${store.data.collections.map(c =>
     `<button data-action="open-collection" data-id="${esc(c)}" ${ui.page === 'collection' && ui.collection === c ? 'aria-current="page"' : ''}><span>${esc(c)}</span><b>${store.data.titles.filter(t => t.collection === c).length || ''}</b></button>`).join('')}</div>
-  <div class="links foot">${isDesktop ? `<button data-action="open-tabs">${icon('tabs')}<span>Reader tabs</span></button>` : ''}${item('settings', 'Settings', 'settings')}</div>`;
+  <div class="links foot">${isApp ? `<button data-action="open-tabs">${icon('tabs')}<span>Reader tabs</span></button>` : ''}${item('settings', 'Settings', 'settings')}</div>`;
+}
+
+/** The bar along the bottom on phones. */
+export function tabbar() {
+  const item = (page, label, glyph, count) => `<button data-action="nav" data-id="${page}" ${ui.page === page ? 'aria-current="page"' : ''}>${icon(glyph, 21)}<span>${label}</span>${count ? `<b>${count}</b>` : ''}</button>`;
+  return item('overview', 'Home', 'home') + item('library', 'Library', 'library') + item('sites', 'Browse', 'globe') + item('offline', 'Saved', 'offline') +
+    (isApp ? item('downloads', 'Downloads', 'queue', waiting().length) : '') + `<button data-action="menu" aria-expanded="${ui.menu}">${icon('menu', 21)}<span>More</span></button>`;
 }
 
 function koma(t, lead) {
@@ -51,7 +58,7 @@ function overview() {
   const reading = recent.filter(t => t.status === 'reading').slice(0, 4);
   const saved = groups().flatMap(g => g.chapters.map(c => [c, g.name])).sort((a, b) => b[0].savedAt - a[0].savedAt).slice(0, 6);
   if (!recent.length) {
-    return `<div class="welcome"><h1>Start your shelf</h1><p>Open a website you read on, then choose Bookmark to keep your place or Save all to keep the whole series on this computer.</p><div class="actions">${btn('nav', 'Browse websites', { id: 'sites', kind: 'primary', glyph: 'globe' })}${btn('new-title', 'Add a title by hand', { glyph: 'plus' })}${isDesktop ? btn('find-workspaces', 'Bring in my old library', { glyph: 'folder' }) : ''}</div></div>${saved.length ? `<section><h2>Saved offline</h2><div class="tiles">${saved.map(([c, n]) => chapterTile(c, n)).join('')}</div></section>` : ''}`;
+    return `<div class="welcome"><h1>Start your shelf</h1><p>Open a website you read on, then choose Bookmark to keep your place or Save all to keep the whole series on this device.</p><div class="actions">${btn('nav', 'Browse websites', { id: 'sites', kind: 'primary', glyph: 'globe' })}${btn('new-title', 'Add a title by hand', { glyph: 'plus' })}${isWindows ? btn('find-workspaces', 'Bring in my old library', { glyph: 'folder' }) : ''}</div></div>${saved.length ? `<section><h2>Saved offline</h2><div class="tiles">${saved.map(([c, n]) => chapterTile(c, n)).join('')}</div></section>` : ''}`;
   }
   return `<h1 class="sr">Overview</h1>${reading.length ? `<section class="spread n${reading.length}">${reading.map((t, i) => koma(t, i === 0)).join('')}</section>`
     : empty('Nothing in progress. Open a title from your library to pick it up again.', btn('nav', 'Open library', { id: 'library' }))}
@@ -83,10 +90,10 @@ function library() {
 
 function offlinePage() {
   const all = groups(), total = offline.chapters.reduce((n, c) => n + (c.bytes || 0), 0);
-  const tools = isDesktop ? btn('offline-import', 'Import CBZ', { glyph: 'plus' }) + btn('offline-folder', 'Open folder', { glyph: 'folder' }) : '';
-  if (!isDesktop) return head('Saved offline') + empty('Saving chapters needs the Windows app. Close this browser tab and open Start KomaNacre.cmd.');
+  const tools = isApp ? btn('offline-import', 'Import CBZ', { glyph: 'plus' }) + (isWindows ? btn('offline-folder', 'Open folder', { glyph: 'folder' }) : '') : '';
+  if (!isApp) return head('Saved offline') + empty('Saving chapters needs the Windows or Android app.');
   if (!all.length) return head('Saved offline', tools) + empty('No chapters saved yet. Open a series in a reader tab and choose Save all in the toolbar, or Save offline for one chapter.', btn('nav', 'Browse websites', { id: 'sites', kind: 'primary' }));
-  return head('Saved offline', tools) + `<p class="lede">${plural(offline.chapters.length, 'chapter')} on this computer, using ${bytes(total)}.</p>` + all.map(g => {
+  return head('Saved offline', tools) + `<p class="lede">${plural(offline.chapters.length, 'chapter')} on this device, using ${bytes(total)}.</p>` + all.map(g => {
     const first = g.chapters.find(c => !store.progress[c.id]?.done) || g.chapters[0];
     return `<section class="series"><header>${cover(g.title || { title: g.name, art: g.name.length }, { image: pageUrl(g.chapters[0], 0), saved: true })}<div><h2>${esc(g.name)}</h2><p>${plural(g.chapters.length, 'chapter')}, ${bytes(g.bytes)}</p><div class="actions">${btn('read-offline', 'Read ' + chapterLabel(first), { id: first.id, kind: 'primary' })}${g.title ? btn('details', 'Library entry', { id: g.title.id }) : ''}${btn('series-export', 'Export all', { id: g.id })}${g.chapters.some(c => store.progress[c.id]?.done) ? btn('series-delete-read', 'Delete read', { id: g.id }) : ''}${btn('series-delete', 'Delete all', { id: g.id, kind: 'danger' })}</div></div></header><ol>${g.chapters.map(c => {
       const p = store.progress[c.id] || {};
@@ -135,15 +142,18 @@ function alertsPage() {
 
 function settingsPage() {
   const samples = store.data.titles.some(t => t.sample);
-  const shortcuts = [['Ctrl + K', 'Search library'], ['Ctrl + Tab', 'Next reader tab'], ['Ctrl + Shift + Tab', 'Previous reader tab'], ['Ctrl + S', 'Bookmark the page in a reader tab'], ['F11', 'Full screen'], ['Space, arrows', 'Turn pages in a saved chapter'], ['[ and ]', 'Previous and next saved chapter'], ['A, then + or -', 'Scroll a saved chapter by itself, faster or slower'], ['Esc', 'Close a dialog or saved chapter']];
+  const shortcuts = [['Ctrl + K', 'Search library'], ['Ctrl + Tab', 'Next reader tab'], ['Ctrl + Shift + Tab', 'Previous reader tab'], ['Ctrl + S', 'Bookmark the page in a reader tab'], ['F11', 'Full screen'], ['Space, arrows', 'Turn pages in a saved chapter'], ['[ and ]', 'Previous and next saved chapter'], ['D', 'One or two pages side by side'], ['A, then + or -', 'Scroll a saved chapter by itself, faster or slower'], ['Esc', 'Close a dialog or saved chapter']];
   return head('Settings') + `
     <section><h2>Appearance</h2><div class="swatches">${Object.entries(presets).map(([id, p]) => `<button data-action="theme" data-id="${esc(id)}" aria-pressed="${choice.preset === id}" style="--a:${p.bg};--b:${p.panel};--c:${p.accent};--d:${p.text}"><i></i><span>${esc(p.name)}</span></button>`).join('')}</div>
       <div class="actions"><label class="inline">Accent <input type="color" data-change="accent" value="${choice.accent || presets[choice.preset].accent}"></label>${choice.accent ? btn('reset-accent', 'Use theme accent') : ''}${btn('new-theme', 'Create theme')}</div>
       <label class="check"><input type="checkbox" data-change="calm" ${isCalm() ? 'checked' : ''}><span>Lightweight interface<small>Plain panels without slants, textures or motion.</small></span></label></section>
-    ${isDesktop ? `<section><h2>Website reader</h2><p>Zoom, image sizing, reading direction and how many tabs stay loaded.</p><div class="actions">${btn('reader-preferences', 'Reader preferences')}${btn('memory-report', 'Memory report')}</div>
-      <label class="check"><input type="checkbox" data-change="software" ${ui.rendering.preferred ? 'checked' : ''}><span>Software rendering<small>For graphics problems only. Takes effect after a restart and can slow scrolling. This session uses ${ui.rendering.active ? 'software rendering' : 'hardware acceleration'}.</small></span></label></section>` : ''}
-    <section><h2>Library and backups</h2><p>${isDesktop ? 'A dated backup is written each day you make changes. Saved chapters are not part of a backup.' : 'This library lives in this browser. Export it to move it somewhere else.'}</p><div class="actions">${isDesktop ? btn('backup-now', 'Back up now') + btn('backup-folder', 'Open backup folder') + btn('find-workspaces', 'Bring in another library') : ''}${btn('export', 'Export library')}<label class="btn file">Restore from file<input type="file" accept=".json,application/json" data-change="restore"></label>${samples ? btn('clear-samples', 'Remove sample titles', { kind: 'danger' }) : ''}</div></section>
-    <section><h2>Keyboard shortcuts</h2><dl class="keys">${shortcuts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></section>`;
+    ${isApp ? `<section><h2>Website reader</h2><p>Zoom, image sizing, reading direction and how many tabs stay loaded.</p><div class="actions">${btn('reader-preferences', 'Reader preferences')}${isWindows ? btn('memory-report', 'Memory report') : ''}</div>
+      ${isWindows ? `<label class="check"><input type="checkbox" data-change="software" ${ui.rendering.preferred ? 'checked' : ''}><span>Software rendering<small>For graphics problems only. Takes effect after a restart and can slow scrolling. This session uses ${ui.rendering.active ? 'software rendering' : 'hardware acceleration'}.</small></span></label>` : ''}</section>` : ''}
+    ${isApp ? `<section><h2>Saved chapters</h2>${isAndroid ? `<label class="check"><input type="checkbox" data-change="wifi" ${store.extras.wifiOnly ? 'checked' : ''}><span>Download on Wi-Fi only<small>Downloads wait while this device uses mobile data.</small></span></label>` : ''}
+      <label class="check"><input type="checkbox" data-change="cleanup" ${store.extras.offline.cleanup ? 'checked' : ''}><span>Delete chapters after reading<small>A chapter is deleted from this device when you finish it and go on to the next one.</small></span></label></section>` : ''}
+    <section><h2>Library and backups</h2><p>${isApp ? 'A dated backup is written each day you make changes. Saved chapters are not part of a backup. To move to another device, export the library here and restore the file there.' : 'This library lives in this browser. Export it to move it somewhere else.'}</p><div class="actions">${isApp ? btn('backup-now', 'Back up now') : ''}${isWindows ? btn('backup-folder', 'Open backup folder') + btn('find-workspaces', 'Bring in another library') : ''}${btn('export', 'Export library')}<label class="btn file">Restore from file<input type="file" accept=".json,application/json" data-change="restore"></label>${samples ? btn('clear-samples', 'Remove sample titles', { kind: 'danger' }) : ''}</div></section>
+    ${isAndroid ? '' : `<section><h2>Keyboard shortcuts</h2><dl class="keys">${shortcuts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></section>`}
+    ${ui.version ? `<section><h2>About</h2><p>KomaNacre ${esc(ui.version)}${ui.update ? `. Version ${esc(ui.update.version)} is available.` : ''}</p><div class="actions">${ui.update ? btn('open-update', 'Get the update', { kind: 'primary' }) : btn('check-update', 'Check for updates')}</div></section>` : ''}`;
 }
 
 function webPage() {

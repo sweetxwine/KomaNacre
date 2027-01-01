@@ -1,18 +1,26 @@
-import { esc, plural, uid, webUrl, host } from './util.js';
-import { send, on, isDesktop } from './bridge.js';
+import { esc, plural, uid, webUrl, host, readJson } from './util.js';
+import { send, on, isApp, isAndroid } from './bridge.js';
 import { store, save, saveExtras, findTitle, cleanTitle } from './store.js';
 import { offline } from './offline.js';
 import { modal, closeModal, toast, field, check } from './dialogs.js';
+import { createQueue } from './queue.js';
 import { planChapters, pick, queueEntry, newChapters, sameUrl } from './plan.js';
 
-export const queue = { entries: [], paused: false, reason: '', url: '', note: '', saved: 0 };
-export const waiting = () => queue.entries.filter(e => e.state !== 'failed');
+const QUEUE = 'komanacre.queue.v1';
+let changed = () => {};
+export const downloads = createQueue({
+  send, same: sameUrl, newId: uid, changed: () => changed(), found: followResult,
+  read: () => readJson(QUEUE, null), write: value => localStorage.setItem(QUEUE, JSON.stringify(value)),
+  notify: text => send('notify', { text }), wifiOnly: () => isAndroid && store.extras.wifiOnly,
+  isSaved: url => { const wanted = sameUrl(url); return offline.chapters.some(c => sameUrl(c.url) === wanted); }
+});
+export const queue = downloads.state;
+export const waiting = downloads.waiting;
 export const failed = () => queue.entries.filter(e => e.state === 'failed');
 
 const SIX_HOURS = 21600000;
 const asked = new Map(); // series page -> when it was last asked for
 let found = null;        // what the open chooser is about
-let changed = () => {};
 
 // --- Choosing chapters ----------------------------------------------------------------------
 const states = { saved: 'Saved', queued: 'In downloads', locked: 'Locked', repeat: 'Same number' };
@@ -79,7 +87,7 @@ export function startDownload(v, form, done) {
     ? [{ url: webUrl(found.address), label: found.number === null ? 'This chapter' : `Chapter ${found.number}`, number: found.number, series, titleId, follow: Math.max(1, Math.min(500, Math.round(Number(v.count)) || 1)) }]
     : chosen.map(c => queueEntry(c, series, titleId));
   if (found.list) setFollow(v.follow === 'on', series, titleId);
-  if (entries.length) send('queue-add', { entries });
+  if (entries.length) downloads.add(entries);
   closeModal();
   if (entries.length) done(); else toast('Choice saved');
 }
@@ -101,16 +109,17 @@ export function removeFollow(url) {
   saveExtras();
 }
 export function checkFollows(now = false) {
-  if (!isDesktop) return;
+  if (!isApp) return;
   for (const f of store.extras.follows) {
     if (!now && (Date.now() - f.last < SIX_HOURS || Date.now() - (asked.get(f.url) || 0) < SIX_HOURS)) continue;
     asked.set(f.url, Date.now());
-    send('queue-scan', { url: f.url });
+    downloads.scan(f.url);
   }
 }
-function followResult({ url, result }) {
+function followResult(url, result) {
   const f = followOf(url);
   if (!f) return;
+  if (result?.state === 'metered') { asked.delete(f.url); return; }
   const list = Array.isArray(result?.chapters) ? result.chapters : [];
   f.last = Date.now();
   f.problem = result?.state !== 'ready' || !list.length;
@@ -119,7 +128,7 @@ function followResult({ url, result }) {
   saveExtras();
   if (fresh.length) {
     const titleId = findTitle(f.titleId)?.id || '';
-    send('queue-add', { quiet: true, entries: fresh.map(c => queueEntry({ ...c, number: c.number ?? null }, f.name, titleId)) });
+    downloads.add(fresh.map(c => queueEntry({ ...c, number: c.number ?? null }, f.name, titleId)), { quiet: true });
     toast(`${f.name}: ${plural(fresh.length, 'new chapter')} added to downloads`);
   }
   changed();
@@ -127,20 +136,17 @@ function followResult({ url, result }) {
 
 export function startDownloads(onChanged) {
   changed = onChanged;
-  on('queue-state', message => {
-    Object.assign(queue, { paused: !!message.paused, reason: String(message.reason || ''), url: webUrl(message.url), note: String(message.note || ''), saved: Number(message.saved) || 0,
-      entries: (Array.isArray(message.entries) ? message.entries : []).filter(e => e && webUrl(e.url)) });
-    changed();
-  });
   // Only the one line changes here, so the page is not drawn again for every image.
-  on('queue-progress', message => {
-    const entry = queue.entries.find(e => e.id === message.id);
-    if (entry) entry.detail = String(message.text || '');
-    const line = document.querySelector('[data-progress]');
-    if (line && line.dataset.progress === message.id) line.textContent = entry.detail;
+  on('job-progress', message => {
+    const entry = downloads.progress(message);
+    const line = entry && document.querySelector('[data-progress]');
+    if (line && line.dataset.progress === entry.id) line.textContent = entry.detail;
   });
-  on('chapters-found', message => message.source === 'follow' ? followResult(message) : choose(message));
-  send('queue-state');
+  on('job-done', downloads.done);
+  on('wake', downloads.step);
+  on('chapters-found', choose);
+  if (!isApp) return;
+  downloads.start();
   setTimeout(checkFollows, 20000);
   setInterval(checkFollows, 300000);
 }

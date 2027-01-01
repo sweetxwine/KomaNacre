@@ -63,7 +63,7 @@ svg { display: block; flex: none; }
 .icon-btn:hover:not(:disabled) { color: var(--text); background: var(--tint); }
 input, select, textarea { background: var(--field); border: 1px solid var(--line); border-radius: 3px; padding: 8px 11px; min-width: 0; }
 input[type=color] { padding: 2px; width: 52px; height: 34px; }
-input[type=checkbox] { accent-color: var(--accent); width: 17px; height: 17px; margin: 3px 0 0; }
+input[type=checkbox] { accent-color: var(--accent); width: 17px; height: 17px; margin: 3px 0 0; flex: none; }
 input[type=range] { accent-color: var(--accent); padding: 0; }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
 .toolbar > input, .search { flex: 1 1 240px; }
@@ -232,7 +232,11 @@ h3 + .description { margin-top: 6px; } h3 + .rows { margin-top: 8px; }
 .strip .stage { text-align: center; }
 .strip img { display: block; width: min(100%, var(--strip)); height: auto; margin: 0 auto; }
 .paged .stage { display: grid; place-items: center; overflow: hidden; cursor: pointer; grid-template-rows: minmax(0, 1fr); }
+.leaf { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 0; }
 .paged img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+.leaf.two img { max-width: 50%; }
+.read-foot { display: none; }
+#reader.bare .read-bar, #reader.bare .read-foot { display: none; }
 .end { padding: 60px 20px 90px; display: grid; gap: 14px; justify-items: center; cursor: default; }
 .end > p:first-child { font: 600 27px var(--display); }
 .page-error { padding: 30px; text-align: center; color: var(--muted); }
@@ -244,12 +248,28 @@ html.calm .welcome { background: var(--panel); }
 html.calm .wash { display: none; }
 @media (prefers-reduced-motion: no-preference) { html:not(.calm) .strip .stage { scroll-behavior: auto; } html:not(.calm) .bar i, html:not(.calm) .read-progress span { transition: width .2s; } }
 @media (max-width: 999px) { .spread { grid-template-columns: 1fr !important; grid-auto-rows: 128px; } .koma.lead { grid-row: span 2; } .spread .koma:not(.lead) { grid-row: span 1 !important; } .read-width { display: none; } }
+#tabs { display: none; }
 @media (max-width: 800px) {
+  #tabs { position: fixed; z-index: 9; inset: auto 0 0; display: flex; background: var(--side); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  #tabs button { flex: 1; min-width: 0; position: relative; display: grid; justify-items: center; gap: 3px; padding: 9px 2px 8px; color: var(--muted); font-size: 11.5px; }
+  #tabs button[aria-current], #tabs button[aria-expanded=true] { color: var(--accent); }
+  #tabs b { position: absolute; top: 4px; left: calc(50% + 6px); background: var(--accent); color: var(--on-accent); font-size: 11px; line-height: 1; padding: 3px 5px; border-radius: 8px; }
+  #main { padding-bottom: 96px; }
+  #toasts { bottom: 76px; }
+  #side { padding-bottom: 76px; }
+  /* The bars lie over the page while reading, so showing them does not move the picture. */
+  .read-bar { position: absolute; z-index: 2; inset: 0 0 auto; background: #0c0c11f2; }
+  .read-foot { position: absolute; z-index: 2; inset: auto 0 0; display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px 14px; background: #0c0c11f2; }
+  .read-bar select { max-width: 130px; }
+  .read-note { margin-top: 52px; }
+  .read-count { bottom: 64px; } #reader.bare .read-count { bottom: 14px; }
+  .icon-btn { min-width: 42px; height: 42px; }
+  .modal .choose label:not(.check) { padding: 11px 12px; }
   .shell { grid-template-columns: minmax(0, 1fr); }
   #side { position: fixed; z-index: 10; left: 0; width: 250px; transform: translateX(-100%); visibility: hidden; }
   #side.open { transform: none; visibility: visible; }
-  .icon-btn.menu-btn { display: inline-grid; border: 1px solid var(--line); }
+  .icon-btn.menu-btn { display: none; }
   #main { padding-top: 16px; } h1 { font-size: 32px; }
   .read-bar .btn.small { display: none; }
 }
-@media (max-width: 560px) { .details, .row { grid-template-columns: 1fr; } .details .cover { width: 130px; } .cards { grid-template-columns: repeat(2, 1fr); } .row-open { grid-template-columns: 1fr auto; } .row-open span:last-child { display: none; } .koma.lead .koma-open { padding: 16px; } }
+@media (max-width: 560px) { .details, .row { grid-template-columns: 1fr; } .details .cover { width: 130px; } .cards { grid-template-columns: repeat(2, 1fr); } .row-open { grid-template-columns: minmax(0, 1fr); gap: 1px; } .row-open span:empty { display: none; } .koma.lead .koma-open { padding: 16px; } }

@@ -1,0 +1,43 @@
+plugins { id 'com.android.application' version '8.9.1' }
+
+// The version lives in package.json only.
+def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+def numbers = appVersion.tokenize('.')*.toInteger()
+def keystore = System.getenv('KOMANACRE_KEYSTORE')
+
+android {
+    namespace 'app.komanacre'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.komanacre'
+        minSdk 26
+        targetSdk 35
+        versionCode numbers[0] * 10000 + numbers[1] * 100 + numbers[2]
+        versionName appVersion
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('KOMANACRE_KEYSTORE_PASSWORD')
+                keyAlias 'komanacre'
+                keyPassword System.getenv('KOMANACRE_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        // Without a signing key the release is signed with the debug key, which is fine for trying it out.
+        release { signingConfig keystore ? signingConfigs.release : signingConfigs.debug }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets.main.assets.srcDirs = [layout.buildDirectory.dir('shared').get().asFile]
+}
+
+// The interface and the page scripts are the same files the Windows app uses.
+def shared = tasks.register('copyShared', Sync) {
+    from('../../public') { into 'public'; exclude 'js/package.json' }
+    from('../../page') { into 'page' }
+    into layout.buildDirectory.dir('shared')
+}
+tasks.named('preBuild') { dependsOn shared }

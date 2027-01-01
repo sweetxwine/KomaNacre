@@ -1,16 +1,29 @@
+node_modules/
+__pycache__/
+.env
+.env.*
+*.jks
+*.keystore
+
+# Build output
+dist/
+windows/bin/
+windows/obj/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+.idea/
+.vs/
+
+# Left by versions that ran from this folder
 .mangahaven-data/
 graphics-instance.lock
 graphics-settings.json
 reader-session.json
-KomaNacre Backups/
-webview2-sdk/
-*.nupkg
-node_modules/
-.env
-.env.*
-
-# Saved chapters and temporary files
-offline/
 offline-queue.json
+KomaNacre Backups/
+webview2-sdk*/
+offline/
+*.nupkg
 *.new
-webview2-sdk-*/

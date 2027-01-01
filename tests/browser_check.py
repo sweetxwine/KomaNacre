@@ -16,6 +16,7 @@ requests = []
 def picture(n, w=800, h=1200):
     image = Image.new('RGB', (w, h), ((40 + n * 37) % 200, (70 + n * 61) % 200, (110 + n * 23) % 200))
     draw = ImageDraw.Draw(image)
+    if h < 100: out = io.BytesIO(); image.save(out, 'JPEG'); return out.getvalue()
     draw.polygon([(0, 0), (w, 0), (w, h * .4), (0, h * .55)], fill=(235, 235, 240))
     draw.rectangle([30, h * .62, w - 30, h - 30], outline=(255, 255, 255), width=8)
     draw.text((60, h * .7), f'page {n}', fill=(255, 255, 255), font_size=90)
@@ -53,6 +54,8 @@ pages.update({
     '/more/echo/': '<title>Echo</title><h1>Echo</h1><div id="l"><a href="/more/echo/ep-3">Ep. 3</a><a href="/more/echo/ep-4">Ep. 4</a><a href="/more/echo/ep-5">Ep. 5</a></div><button onclick="for(const n of [1,2])l.insertAdjacentHTML(\'beforeend\',`<a href=/more/echo/ep-${n}>Ep. ${n}</a>`);this.remove()">Show all episodes</button>',
     '/toon/list?title_no=95': '<title>Tower</title><h1>Tower</h1>' + ''.join(f'<li><a href="/toon/s{1 + (i > 3)}-ep/viewer?title_no=95&episode_no={i}">(S{1 + (i > 3)}) Ep. {i if i < 4 else i - 3}</a></li>' for i in range(6, 0, -1)) + '<li><a href="/toon/x/viewer?title_no=7&episode_no=1">Ep. 1</a></li>',
 })
+
+FEED = '<rss><channel><item><guid>1</guid><title>Echo 1</title><link>https://feed.example/1</link></item></channel></rss>'
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args): pass
@@ -152,23 +155,17 @@ with sync_playwright() as p:
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
 
     def reply(message): page.evaluate('m => window.__host(m)', message)
-    waiting = []
-    def queue(paused=False, reason='', url=''): return {'type': 'queue-state', 'entries': waiting, 'paused': paused, 'reason': reason, 'url': url, 'note': '', 'saved': 0}
+    jobs = []
+    def finish(outcome, **extra): reply({'type': 'job-done', 'id': jobs[-1]['id'], 'outcome': outcome, **extra})
     def host(raw):
         m = json.loads(raw); sent.append(m); a = m['action']
         if a == 'offline-list': return {'type': 'offline-list', 'chapters': chapters}
         if a == 'find-workspaces': return {'type': 'workspaces', 'items': [{'folder': 'KomaNacre-Graphics', 'date': 1798700000000, 'titles': 6}]}
         if a == 'load-workspace': return {'type': 'workspace-data', 'folder': 'KomaNacre-Graphics', 'backup': old_backup}
-        if a == 'queue-state': return queue()
-        if a == 'queue-add':
-            known = {e['url'] for e in waiting}
-            waiting.extend({**e, 'id': uuid.uuid4().hex, 'state': 'waiting', 'detail': ''} for e in m['entries'] if e['url'] not in known)
-            waiting[0].update(state='saving', detail='Opening the chapter'); return queue()
-        if a in ('queue-pause', 'queue-resume'): return queue(a == 'queue-pause')
-        if a == 'queue-remove': waiting[:] = [e for e in waiting if e['id'] not in m['ids']]; return queue()
-        if a == 'queue-scan': return {'type': 'chapters-found', 'source': 'follow', 'url': m['url'], 'result': {**listed, 'chapters': listed['chapters'] + [{'url': SITE + '/manga/glass/chapter-26/', 'label': 'Chapter 26', 'number': 26, 'locked': False}]}}
+        if a == 'hello': return {'type': 'host', 'platform': 'windows', 'version': '3.0.0'}
+        if a == 'job-start': jobs.append(m)
+        if a == 'fetch-text': return {'type': 'fetch-result', 'id': m['id'], 'results': [{'url': u, 'text': '{"tag_name":"v9.1.0"}' if 'github' in u else FEED} for u in m['urls']]}
         if a == 'offline-delete-many': chapters[:] = [c for c in chapters if c['id'] not in m['ids']]; return {'type': 'offline-list', 'chapters': chapters}
-        if a == 'offline-delete': chapters[:] = [c for c in chapters if c['id'] != m['id']]; return {'type': 'offline-list', 'chapters': chapters}
         return None
     context.expose_function('__post', host)
     context.add_init_script('''if (location.hostname === 'app.komanacre.example') {
@@ -202,7 +199,8 @@ with sync_playwright() as p:
     assert 'Chapter 4' in page.locator('.read-title').inner_text()
     page.locator('[data-read-mode]').select_option('rtl'); stage.focus()
     page.keyboard.press('ArrowLeft'); page.keyboard.press('ArrowLeft'); assert page.locator('.read-count').inner_text() == '3 / 12'
-    shot('6-paged'); page.keyboard.press('Escape')
+    shot('6-paged'); page.keyboard.press('d'); assert page.locator('.leaf.two img').count() == 2 and page.locator('.read-count').inner_text() == '2-3 / 12'
+    shot('6b-two'); page.keyboard.press('ArrowLeft'); assert page.locator('.read-count').inner_text() == '4-5 / 12'; page.keyboard.press('d'); page.keyboard.press('Escape')
 
     page.get_by_role('button', name='Delete Chapter 4').click(); page.get_by_role('button', name='Delete chapter', exact=True).click(); page.wait_for_timeout(200)
     assert len(chapters) == 2
@@ -222,20 +220,22 @@ with sync_playwright() as p:
     page.locator('[data-range=from]').fill('4'); page.locator('[data-range=to]').fill('9'); page.get_by_role('button', name='Save 6 chapters').wait_for()
     page.get_by_role('button', name='All not saved').click(); page.locator('[name=follow]').check()
     page.get_by_role('button', name='Save 24 chapters').click(); page.get_by_role('heading', name='Downloads').wait_for()
-    added = next(m for m in sent if m['action'] == 'queue-add')['entries']
-    assert len(added) == 24 and all(e['titleId'] == 't0' and e['series'] == 'Glass Garden' for e in added), added
-    reply({'type': 'queue-progress', 'id': waiting[0]['id'], 'text': 'Saving page 7 of 40'}); page.get_by_text('Saving page 7 of 40').wait_for()
-    waiting[1].update(state='failed', detail='The website no longer has this page.')
-    reply(queue()); shot('12-downloads'); page.get_by_text('The website no longer has this page.').wait_for()
-    reply(queue(True, 'The website wants to check who is visiting.', SITE + '/manga/glass/')); page.get_by_role('button', name='Resume').wait_for(); shot('13-paused')
+    entries = lambda: page.evaluate("JSON.parse(localStorage.getItem('komanacre.queue.v1')).entries")
+    assert len(entries()) == 24 and all(e['titleId'] == 't0' and e['series'] == 'Glass Garden' for e in entries()), entries()
+    assert jobs[-1]['save'] and jobs[-1]['url'].endswith('/prologue/'), jobs
+    reply({'type': 'job-progress', 'id': jobs[-1]['id'], 'text': 'Saving page 7 of 40'}); page.get_by_text('Saving page 7 of 40').wait_for()
+    shot('12-downloads'); finish('failed', text='The website no longer has this page.'); page.get_by_text('The website no longer has this page.').wait_for()
+    page.wait_for_timeout([m for m in sent if m['action'] == 'wake'][-1]['ms']); reply({'type': 'wake'}); page.wait_for_timeout(100); assert jobs[-1]['url'].endswith('/chapter-1/'), jobs[-1]
+    finish('refused'); page.get_by_role('button', name='Resume').wait_for(); shot('13-paused')
     page.get_by_role('button', name='Open the page').click(); assert sent[-1]['action'] == 'open-reader'
-    page.get_by_role('button', name='Check now').click(); page.get_by_text('1 new chapter added to downloads').wait_for()
-    assert [e['number'] for e in sent[-1]['entries']] == [26] and sent[-1]['quiet']
-    page.get_by_role('button', name='Cancel all').click(); page.get_by_role('button', name='Cancel downloads').click(); page.get_by_text('Nothing is downloading').wait_for()
+    page.get_by_role('button', name='Resume').click(); page.get_by_role('button', name='Check now').click()
+    finish('ready', saved=True); page.wait_for_timeout(6100); reply({'type': 'wake'}); page.wait_for_timeout(100); assert jobs[-1]['find'] == 'all', jobs[-1]
+    finish('ready', result={**listed, 'chapters': listed['chapters'] + [{'url': SITE + '/manga/glass/chapter-26/', 'label': 'Chapter 26', 'number': 26, 'locked': False}]})
+    page.get_by_text('1 new chapter added to downloads').wait_for(); assert entries()[-1]['number'] == 26
+    page.get_by_role('button', name='Cancel all').click(); page.get_by_role('button', name='Cancel downloads').click(); page.get_by_text('All done. 1 chapter saved.').wait_for()
     reply({'type': 'chapters-found', 'source': 'tab', 'url': SITE + '/solo-chapter-7/', 'title': '', 'site': '', 'result': solo})
     page.locator('[name=count]').fill('12'); shot('14-follow-links'); page.get_by_role('button', name='Start saving').click(); page.wait_for_timeout(200)
-    last = [m for m in sent if m['action'] == 'queue-add'][-1]['entries']
-    assert len(last) == 1 and last[0]['follow'] == 12 and last[0]['titleId'], last
+    assert jobs[-1]['find'] == 'next' and entries()[-1]['follow'] == 12 and entries()[-1]['titleId'], entries()
     page.locator('#side').get_by_role('button', name='Saved offline').click(); shot('15-series')
     page.get_by_role('button', name='Export all').first.click(); assert sent[-1]['items'][0]['name'].endswith('Chapter 003') or sent[-1]['items'][0]['name'].endswith('Chapter 001'), sent[-1]
     page.get_by_role('button', name='Read Chapter').first.click(); page.locator('[data-read-mode]').select_option('strip')
@@ -247,10 +247,43 @@ with sync_playwright() as p:
     for name in ('Library', 'Websites', 'Chapter alerts', 'History', 'Statistics', 'Settings'):
         page.locator('#side').get_by_role('button', name=name).first.click(); shot('8-' + name.lower().replace(' ', '-'))
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), name + ' scrolls sideways'
+    page.locator('#side').get_by_role('button', name='Chapter alerts').click(); page.get_by_role('button', name='Add feed').click()
+    page.locator('dialog [name=name]').fill('Echo'); page.locator('dialog [name=url]').fill('https://feed.example/rss'); page.locator('dialog .btn.primary').click(); page.get_by_text('feed.example').wait_for()
+    assert page.evaluate("JSON.parse(localStorage.getItem('komanacre.extras.v1')).feeds[0].seen") == ['1']
+    page.locator('#side').get_by_role('button', name='Settings').click(); page.get_by_role('button', name='Get the update').click();  # found by the check that runs by itself
+    assert sent[-1]['url'].startswith('https://github.com/sweetxwine/')
     page.get_by_role('button', name='Tankobon paper').click(); page.locator('#side').get_by_role('button', name='Overview').click(); shot('9-paper')
     page.reload(); page.locator('.koma').first.wait_for(); assert page.locator('.koma').count() == 4
-    page.set_viewport_size({'width': 420, 'height': 800}); shot('10-narrow')
+    page.set_viewport_size({'width': 420, 'height': 800}); shot('10-narrow'); assert page.locator('#tabs button').count() == 6
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'narrow layout scrolls sideways'
+    # The Android shell: other bridge, touch, and the Back button.
+    phone = browser.new_context(viewport={'width': 412, 'height': 860}, has_touch=True, is_mobile=True, device_scale_factor=2)
+    phone.route(re.compile(r'https://(app|offline)\.komanacre\.example/'), serve); posted = []
+    def post(raw):
+        m = json.loads(raw); posted.append(m)
+        if m['action'] == 'offline-list': return {'type': 'offline-list', 'chapters': saved_all}
+        if m['action'] == 'hello': return {'type': 'host', 'platform': 'android', 'version': '3.0.0'}
+    saved_all = [three, four, tide]
+    phone.expose_function('__post', post)
+    phone.add_init_script("window.KomaAndroid = { post: async m => { const r = await window.__post(m); if (r) window.__komaReceive(r); } }")
+    hand = phone.new_page(); hand.on('pageerror', lambda e: errors.append(str(e)))
+    def snap(name):
+        hand.wait_for_timeout(250)
+        if SHOTS: hand.screenshot(path=str(SHOTS / f'p-{name}.png'))
+    hand.goto(APP + '/index.html'); hand.locator('#tabs').get_by_text('Saved').wait_for(); snap('1-home')
+    hand.locator('#tabs').get_by_text('Saved').tap(); hand.locator('.series').first.wait_for(); snap('2-saved')
+    hand.evaluate("document.querySelector('[data-action=nav][data-id=settings]').click()"); hand.locator('[data-change=cleanup]').check(); assert hand.locator('[data-change=wifi]').is_checked(); snap('3-settings')
+    hand.locator('#tabs').get_by_text('Saved').tap(); hand.get_by_role('button', name='Read Chapter 3').tap(); hand.locator('.stage img').first.wait_for(); snap('4-reader')
+    hand.touchscreen.tap(200, 400); assert hand.locator('.read-bar').is_hidden(); hand.touchscreen.tap(200, 400); assert hand.locator('.read-bar').is_visible()
+    hand.locator('.stage').evaluate('s => { s.scrollTop = 1e9 }'); hand.get_by_role('button', name='Read Chapter 4').tap(); hand.wait_for_timeout(300)
+    assert [m for m in posted if m['action'] == 'offline-delete-many'][-1]['ids'] == [three['id']], 'the finished chapter was not cleaned up'
+    saved_all.remove(three); hand.evaluate('m => window.__komaReceive(m)', {'type': 'offline-list', 'chapters': saved_all}); assert hand.locator('.read-bar [data-read=previous]').is_disabled()
+    hand.locator('[data-read-mode]').select_option('ltr'); hand.touchscreen.tap(390, 400); assert hand.locator('.read-count').inner_text() == '2 / 12'; snap('5-paged')
+    back = lambda: hand.evaluate("window.__komaReceive({ type: 'back' })")
+    back(); assert hand.locator('#reader').is_hidden(); back(); back(); hand.wait_for_timeout(100); assert posted[-1]['action'] == 'leave'
+    for name in ('offline', 'downloads', 'settings', 'stats', 'sites'):
+        hand.evaluate("id => document.querySelector(`[data-action=nav][data-id=${id}]`).click()", name); assert hand.evaluate('document.documentElement.scrollWidth <= innerWidth'), name + ' scrolls sideways on a phone'
+    print('phone: bottom bar, touch reading, clean-up and Back behave')
     assert not errors, errors
     print('library: import, offline reading, bookmarks, search and settings behave, with no console errors')
     browser.close()

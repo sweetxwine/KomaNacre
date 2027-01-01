@@ -51,8 +51,8 @@ export function cleanWorkspace(w) {
 
 const defaultExtras = () => ({
   reader: { zoom: 100, size: 'original', direction: 'ltr', discardIdle: false, discardOnSwitch: true },
-  offline: { mode: 'strip', width: 900, gap: 0, speed: 80 },
-  feeds: [], notifications: [], lastCheck: 0, follows: []
+  offline: { mode: 'strip', width: 900, gap: 0, speed: 80, cleanup: false },
+  feeds: [], notifications: [], lastCheck: 0, follows: [], wifiOnly: true, lastUpdate: 0
 });
 
 export function cleanExtras(raw) {

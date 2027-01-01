@@ -1,22 +1,24 @@
 import { esc, webUrl, uid, ago, plural, host } from './util.js';
 import { icon } from './icons.js';
-import { send, on, isDesktop } from './bridge.js';
+import { send, on, isApp, isWindows, isAndroid } from './bridge.js';
+import { fetchText, parseFeed, findUpdate } from './updates.js';
 import { store, load, save, saveExtras, saveProgress, restore, makeBackup, backupNow, onChange, findTitle, findSite, setChapter, cleanTitle, STATUSES } from './store.js';
 import { parseChapter, seriesName, seriesMatches, chapterNumber, chapterTitle } from './series.js';
 import { modal, closeModal, modalOpen, confirmAction, toast, field, select, check } from './dialogs.js';
 import { loadTheme, setTheme, addTheme, setCalm, PARTS, presets, choice } from './theme.js';
-import { ui, view, sidebar, libraryResults, btn } from './views.js';
+import { ui, view, sidebar, tabbar, libraryResults, btn } from './views.js';
 import { cover } from './cover.js';
 import { startOffline, savedFor, chapterById, chapterLabel, groups, setProgress } from './offline.js';
-import { queue, waiting, failed, startDownloads, startDownload, checkFollows, removeFollow } from './downloads.js';
+import { downloads, queue, waiting, failed, startDownloads, startDownload, checkFollows, removeFollow } from './downloads.js';
 import { exportNames } from './plan.js';
-import { openChapter, closeReader, readerKey, readerOpen } from './offline-reader.js';
+import { openChapter, closeReader, readerKey, readerOpen, savedChanged } from './offline-reader.js';
 
-const main = document.getElementById('main'), side = document.getElementById('side');
+const main = document.getElementById('main'), side = document.getElementById('side'), tabs = document.getElementById('tabs');
 
 function render() {
   side.innerHTML = sidebar();
   side.classList.toggle('open', ui.menu);
+  tabs.innerHTML = tabbar();
   const typing = document.activeElement?.dataset?.input === 'search';
   main.innerHTML = `<button class="icon-btn menu-btn" data-action="menu" aria-label="Menu">${icon('menu')}</button>` + view();
   if (typing) focusSearch();
@@ -118,7 +120,7 @@ function newFromPage() {
 async function deleteChapters(id, which) {
   const group = groups().find(g => g.id === id);
   const list = group?.chapters.filter(c => which === 'all' || store.progress[c.id]?.done) || [];
-  if (!list.length || !await confirmAction(which === 'all' ? 'Delete saved series' : 'Delete read chapters', `Delete ${plural(list.length, which === 'all' ? 'saved chapter' : 'read chapter')} of ${group.name} from this computer? This cannot be undone.`, `Delete ${plural(list.length, 'chapter')}`)) return;
+  if (!list.length || !await confirmAction(which === 'all' ? 'Delete saved series' : 'Delete read chapters', `Delete ${plural(list.length, which === 'all' ? 'saved chapter' : 'read chapter')} of ${group.name} from this device? This cannot be undone.`, `Delete ${plural(list.length, 'chapter')}`)) return;
   list.forEach(c => { delete store.progress[c.id]; });
   saveProgress();
   send('offline-delete-many', { ids: list.map(c => c.id) });
@@ -145,7 +147,7 @@ const actions = {
 
   async 'delete-title'(id) {
     const t = findTitle(id);
-    if (!await confirmAction('Delete title', `Delete ${t.title} and its reading history? Chapters saved offline stay on this computer.`, 'Delete title')) return;
+    if (!await confirmAction('Delete title', `Delete ${t.title} and its reading history? Chapters saved offline stay on this device.`, 'Delete title')) return;
     store.data.titles = store.data.titles.filter(x => x.id !== id);
     store.data.history = store.data.history.filter(h => h.id !== id);
     save(); toast('Title deleted');
@@ -174,12 +176,12 @@ const actions = {
   'read-offline': id => { closeModal(); openChapter(id); },
   'offline-import': () => send('offline-import'),
   'offline-folder': () => send('offline-folder'),
-  'offline-export': id => send('offline-export', { id }),
+  'offline-export': id => { const g = groups().find(x => x.chapters.some(c => c.id === id)); if (g) send('offline-export', exportNames(g.name, g.chapters).find(x => x.id === id)); },
   async 'offline-delete'(id) {
     const c = chapterById(id);
-    if (!c || !await confirmAction('Delete saved chapter', `Delete ${chapterLabel(c)} from this computer? This cannot be undone.`, 'Delete chapter')) return;
+    if (!c || !await confirmAction('Delete saved chapter', `Delete ${chapterLabel(c)} from this device? This cannot be undone.`, 'Delete chapter')) return;
     delete store.progress[id]; saveProgress();
-    send('offline-delete', { id });
+    send('offline-delete-many', { ids: [id] });
   },
   'offline-edit': id => {
     const c = chapterById(id);
@@ -197,13 +199,13 @@ const actions = {
   'series-delete': id => deleteChapters(id, 'all'),
 
   // Downloads
-  'queue-pause': () => send('queue-pause'),
-  'queue-resume': () => send('queue-resume'),
-  'queue-retry': () => send('queue-retry'),
-  'queue-remove': id => send('queue-remove', { ids: [id] }),
-  'queue-clear-failed': () => send('queue-remove', { ids: failed().map(e => e.id) }),
+  'queue-pause': () => downloads.pause(),
+  'queue-resume': () => downloads.resume(),
+  'queue-retry': () => downloads.retry(),
+  'queue-remove': id => downloads.remove([id]),
+  'queue-clear-failed': () => downloads.remove(failed().map(e => e.id)),
   async 'queue-clear'() {
-    if (await confirmAction('Cancel downloads', `Remove ${plural(waiting().length, 'chapter')} from the list? Chapters that are already saved stay.`, 'Cancel downloads')) send('queue-remove', { ids: waiting().map(e => e.id) });
+    if (await confirmAction('Cancel downloads', `Remove ${plural(waiting().length, 'chapter')} from the list? Chapters that are already saved stay.`, 'Cancel downloads')) downloads.remove(waiting().map(e => e.id));
   },
   'queue-open': id => { const e = queue.entries.find(x => x.id === id); openWeb(e?.url || queue.url, e?.label || 'Website', '', e?.titleId); },
   'follow-check': () => { checkFollows(true); toast('Checking for new chapters'); },
@@ -229,10 +231,15 @@ const actions = {
   'backup-folder': () => send('open-backups'),
   'find-workspaces': () => send('find-workspaces'),
   'load-workspace': i => send('load-workspace', { index: Number(i) }),
+  'check-update': () => checkUpdate(true),
+  'open-update': () => send('open-link', { url: ui.update?.url }),
   export: () => {
+    const name = `KomaNacre-library-${new Date().toLocaleDateString('en-CA')}.json`, text = JSON.stringify(makeBackup(), null, 2);
+    // A web view on Android cannot download a file that the page makes itself.
+    if (isAndroid) return void send('save-file', { name, text });
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(makeBackup(), null, 2)], { type: 'application/json' }));
-    link.download = `KomaNacre-library-${new Date().toLocaleDateString('en-CA')}.json`;
+    link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    link.download = name;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
   },
@@ -245,7 +252,7 @@ const actions = {
 document.addEventListener('click', e => {
   const target = e.target.closest('[data-action]');
   if (target) return void actions[target.dataset.action]?.(target.dataset.id, Number(target.dataset.by));
-  if (ui.menu && !side.contains(e.target)) { ui.menu = false; render(); }
+  if (ui.menu && !side.contains(e.target) && !tabs.contains(e.target)) { ui.menu = false; render(); }
 });
 
 // --- Forms ----------------------------------------------------------------------------------
@@ -348,6 +355,7 @@ async function restoreFrom(raw, source) {
     loadTheme(); closeModal(); navigate('overview');
     send('reader-preferences', { preferences: store.extras.reader });
     toast(`${plural(count, 'title')} restored`);
+    return true;
   } catch { toast('That file is not a KomaNacre library.'); }
 }
 
@@ -358,6 +366,8 @@ document.addEventListener('change', async e => {
     case 'sort': ui.sort = el.value; main.querySelector('#results').innerHTML = libraryResults(); break;
     case 'accent': setTheme({ accent: el.value }); render(); break;
     case 'calm': setCalm(el.checked); break;
+    case 'cleanup': store.extras.offline.cleanup = el.checked; saveExtras(); break;
+    case 'wifi': store.extras.wifiOnly = el.checked; saveExtras(); downloads.step(); break;
     case 'software': send('set-rendering-mode', { softwareRendering: el.checked }); break;
     case 'restore':
       if (!el.files[0]) break;
@@ -368,7 +378,7 @@ document.addEventListener('change', async e => {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'F11' && send('toggle-fullscreen')) return e.preventDefault();
-  if (e.ctrlKey && e.key === 'Tab' && isDesktop) { e.preventDefault(); return void send(e.shiftKey ? 'previous-tab' : 'next-tab'); }
+  if (e.ctrlKey && e.key === 'Tab' && isWindows) { e.preventDefault(); return void send(e.shiftKey ? 'previous-tab' : 'next-tab'); }
   if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); return searchLibrary(); }
   if (modalOpen()) return;
   if (readerKey(e)) return;
@@ -379,13 +389,18 @@ document.addEventListener('keydown', e => {
 
 // --- Feeds ----------------------------------------------------------------------------------
 const SIX_HOURS = 21600000;
-let feedsAsked = false;
-function checkFeeds(asked) {
+let feedsAsked = false, feedsBusy = false;
+async function checkFeeds(asked) {
   const { feeds } = store.extras;
   if (!feeds.length) return asked && toast('Add a feed first.');
-  if (!send('check-feeds', { feeds: feeds.map(f => ({ name: f.name, url: f.url })) })) return asked && toast('Checking feeds needs the Windows app.');
+  if (!isApp) return asked && toast('Checking feeds needs the Windows or Android app.');
+  if (feedsBusy) return;
+  feedsBusy = true;
   feedsAsked = asked;
   if (asked) toast('Checking feeds');
+  const replies = await fetchText(feeds.map(f => f.url));
+  feedsBusy = false;
+  feedResults({ results: replies.map(r => { try { if (r.error) throw r.error; return { url: r.url, items: parseFeed(r.text) }; } catch { return { url: r.url, error: true }; } }) });
 }
 function feedResults({ results }) {
   let fresh = 0, failed = 0;
@@ -407,36 +422,60 @@ function feedResults({ results }) {
   store.extras.notifications = store.extras.notifications.slice(0, 100);
   store.extras.lastCheck = Date.now();
   saveExtras(); render();
-  if (fresh) send('notify-chapters', { count: fresh });
+  if (fresh) send('notify', { text: `New chapters found: ${fresh}` });
   if (fresh || failed || feedsAsked) toast((fresh ? plural(fresh, 'new chapter') : 'No new chapters') + (failed ? `. ${plural(failed, 'feed')} could not be reached.` : ''));
   feedsAsked = false;
 }
-const feedsDue = () => { if (isDesktop && store.extras.feeds.length && Date.now() - store.extras.lastCheck > SIX_HOURS) checkFeeds(false); };
+const feedsDue = () => { if (isApp && store.extras.feeds.length && Date.now() - store.extras.lastCheck > SIX_HOURS) checkFeeds(false); };
 
-// --- Messages from the Windows host ---------------------------------------------------------
+// --- Updates --------------------------------------------------------------------------------
+async function checkUpdate(asked) {
+  if (!ui.version || (!asked && Date.now() - store.extras.lastUpdate < 86400000)) return;
+  const update = await findUpdate(ui.version);
+  if (update === null) return asked && toast('The update page could not be read. Try again later.');
+  store.extras.lastUpdate = Date.now(); saveExtras();
+  ui.update = update || null;
+  if (update) toast(`KomaNacre ${update.version} is available. Get it in Settings.`); else if (asked) toast('You have the newest version.');
+  if (ui.page === 'settings' && !readerOpen()) render();
+}
+
+// --- Messages from the app around this page ---------------------------------------------------------
 on('bookmark-page', bookmark);
 on('search-library', searchLibrary);
-on('feed-results', feedResults);
 on('rendering-mode', message => {
   ui.rendering = { active: !!message.active, preferred: !!message.preferred };
   if (message.error) toast(message.error); else if (message.saved) toast('Saved. Restart KomaNacre to apply it.');
   if (ui.page === 'settings') render();
 });
+on('host', message => {
+  ui.version = String(message.version || '');
+  if (ui.page === 'settings') render();
+  setTimeout(checkUpdate, 15000);
+});
+// The Back button or gesture on Android. The app closes when there is nothing left to go back to.
+on('back', () => {
+  if (modalOpen()) closeModal();
+  else if (readerOpen()) closeReader();
+  else if (ui.menu) { ui.menu = false; render(); }
+  else if (ui.page !== 'overview') navigate('overview');
+  else send('leave');
+});
 on('workspaces', ({ items }) => {
   const list = Array.isArray(items) ? items : [];
   modal('Bring in another library', list.length
-    ? `<p>These backups were found next to this folder. Choose one to copy its titles, websites, history and themes here.</p><ol class="rows">${list.map((w, i) => `<li><button class="row-open" data-action="load-workspace" data-id="${i}"><strong>${esc(w.folder)}</strong><span>${plural(Number(w.titles) || 0, 'title')}</span><span>${ago(Number(w.date))}</span></button></li>`).join('')}</ol>`
-    : '<p>No other KomaNacre backups were found next to this folder. Use Restore from file in Settings to pick one yourself.</p>');
+    ? `<p>These copies were found on this computer. Choose one to bring its titles, websites, history, themes and saved chapters here.</p><ol class="rows">${list.map((w, i) => `<li><button class="row-open" data-action="load-workspace" data-id="${i}"><strong>${esc(w.folder)}</strong><span>${plural(Number(w.titles) || 0, 'title')}${w.chapters ? `, ${plural(Number(w.chapters), 'saved chapter')}` : ''}</span><span>${ago(Number(w.date))}</span></button></li>`).join('')}</ol>`
+    : '<p>No older copy was found in Downloads, Desktop or Documents. Use Restore from file in Settings to pick a backup yourself.</p>');
 });
-on('workspace-data', ({ folder, backup }) => restoreFrom(backup, folder));
+on('workspace-data', async ({ index, folder, backup }) => { if (await restoreFrom(backup, folder)) send('copy-chapters', { index }); });
 
 load();
 loadTheme();
 onChange(render);
 window.addEventListener('koma:reader-closed', render);
 render();
-startOffline(() => { if (!readerOpen()) render(); });
+startOffline(() => { if (readerOpen()) savedChanged(); else render(); });
 startDownloads(() => { if (!readerOpen()) render(); });
+send('hello');
 send('get-rendering-mode');
 send('reader-preferences', { preferences: store.extras.reader });
 backupNow();

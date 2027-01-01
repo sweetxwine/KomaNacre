@@ -48,3 +48,16 @@ test('exported names sort in reading order and never collide', async () => {
   const names = exportNames('Glass Garden', [saved(2), saved(10.5), { ...saved(2), id: 'again' }]).map(x => x.name);
   assert.deepEqual(names, ['Glass Garden - Chapter 002', 'Glass Garden - Chapter 010.5', 'Glass Garden - Chapter 002 (2)']);
 });
+
+test('two-page view keeps the cover and wide pages alone', async () => {
+  const { spreads } = await plan;
+  const page = (width = 800) => ({ width, height: 1200 });
+  assert.deepEqual(spreads([page(), page(), page(), page(1600), page(), page()], true), [[0], [1, 2], [3], [4, 5]]);
+  assert.deepEqual(spreads([page(), page()], false), [[0], [1]]);
+});
+
+test('updates compare version numbers', async () => {
+  const { newer } = await import('../public/js/updates.js');
+  assert.ok(newer('v3.1.0', '3.0.9') && newer('3.10.0', '3.9.0'));
+  assert.ok(!newer('v3.0.0', '3.0.0') && !newer('2.9.9', '3.0.0'));
+});

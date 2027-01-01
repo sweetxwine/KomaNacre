@@ -70,15 +70,4 @@
     window.__komaReaderObserver=null;
     window.__komaReaderLoad=null;
   }
-  if(!window.__komaShortcutKeys){
-    window.__komaShortcutKeys=true;
-    window.addEventListener('keydown',e=>{
-      if(!e.ctrlKey)return;
-      let action='';
-      if(e.key==='Tab')action=e.shiftKey?'previous-tab':'next-tab';
-      if(e.key.toLowerCase()==='s'&&!e.shiftKey)action='save-reader';
-      if(e.key.toLowerCase()==='k'&&!e.shiftKey)action='search-library';
-      if(action){e.preventDefault();window.chrome.webview.postMessage(JSON.stringify({action}));}
-    },true);
-  }
 }) 
