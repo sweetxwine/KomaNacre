@@ -201,7 +201,7 @@ namespace KomaNacre
             core.WebMessageReceived += (s, e) =>
             {
                 if (!FromLibrary(e.Source)) return;
-                try { Handle(JObject.Parse(e.TryGetWebMessageAsString())); }
+                try { HandleMessage(JObject.Parse(e.TryGetWebMessageAsString())); }
                 catch (Exception error) { Say("That did not work. " + error.Message); }
             };
             core.Navigate(AppOrigin + "/index.html");
@@ -262,7 +262,7 @@ namespace KomaNacre
             if (closing) return;
             closing = true;
             sessionTimer.Stop();
-            await Capture(active);
+            await RememberPlace(active);
             SaveSession();
             allowClose = true;
             Close();

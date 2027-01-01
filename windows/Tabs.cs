@@ -121,7 +121,7 @@ namespace KomaNacre
         async void Hide(Tab tab)
         {
             tab.HiddenSince = DateTime.UtcNow;
-            await Capture(tab);
+            await RememberPlace(tab);
             if (UnloadOnSwitch) Unload(tab);
         }
         bool OnScreen(Tab tab) => readerShown && tab == active;
@@ -134,7 +134,7 @@ namespace KomaNacre
             tab.View.Dispose();
             tab.View = null;
         }
-        async Task Capture(Tab tab)
+        async Task RememberPlace(Tab tab)
         {
             if (tab == null || !tab.Ready) return;
             try
@@ -249,7 +249,7 @@ namespace KomaNacre
         // --- Session and memory ---
         async void EveryTenSeconds()
         {
-            if (readerShown) await Capture(active);
+            if (readerShown) await RememberPlace(active);
             SaveSession();
             foreach (var tab in tabs.ToArray())
             {

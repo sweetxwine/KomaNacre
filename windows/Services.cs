@@ -47,7 +47,7 @@ namespace KomaNacre
         void Say(string message) => Send("offline-message", new JObject { ["text"] = message });
         void SendChapters() => Send("offline-list", new JObject { ["chapters"] = store.List() });
 
-        void Handle(JObject m)
+        void HandleMessage(JObject m)
         {
             switch ((string)m["action"])
             {

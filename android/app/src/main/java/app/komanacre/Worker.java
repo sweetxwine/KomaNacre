@@ -61,7 +61,7 @@ final class Worker {
             catch (Exception e) { reply = failed("The chapter could not be saved. " + e.getMessage(), true); }
             JSONObject answer = reply;
             PageTools.MAIN.post(() -> {
-                locked = false;
+                // The page stays locked until the next address, or a late advert would load in it.
                 if (view != null) view.stopLoading();
                 if (answer == null || mine.on) return;
                 // The page is closed after a minute without work, which gives its memory back.

@@ -12,7 +12,7 @@ One interface and one set of page scripts, with a small native app around them o
 
 ## Messages
 
-`public/js/bridge.js` is the page's end of the channel. The page sends `{ action }` and the app answers with `{ type }`. The other ends are `Handle` in `windows/Services.cs` and `handle` in `MainActivity.java`.
+`public/js/bridge.js` is the page's end of the channel. The page sends `{ action }` and the app answers with `{ type }`. The other ends are `HandleMessage` in `windows/Services.cs` and `handle` in `MainActivity.java`.
 
 The interface is served from `https://app.komanacre.example` and saved chapters from `https://offline.komanacre.example`. Both exist only inside the library view, so websites cannot read them. On Windows, website tabs can send a few harmless messages, such as switching tabs. On Android they have no bridge at all.
 

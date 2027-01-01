@@ -57,7 +57,7 @@ namespace KomaNacre
             catch (Exception e) { reply = Failed("The chapter could not be saved. " + e.Message, true); }
             finally
             {
-                locked = false;
+                // The page stays locked until the next address, or a late advert would load in it.
                 try { if (view?.CoreWebView2 != null) view.CoreWebView2.Stop(); } catch (Exception) { }
                 finished.SetResult(true);
             }
